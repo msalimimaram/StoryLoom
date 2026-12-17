@@ -132,12 +132,14 @@ class CommentSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "author_username", "status", "created_at", "updated_at"]
 
     def validate(self, attrs):
+        if self.instance and any(field in attrs for field in ("book", "chapter", "parent")):
+            raise serializers.ValidationError("A comment cannot be moved after it is created.")
         book = attrs.get("book", getattr(self.instance, "book", None))
         chapter = attrs.get("chapter", getattr(self.instance, "chapter", None))
-        parent = attrs.get("parent", getattr(self.instance, "parent", None))
-        if self.instance and parent and parent.pk == self.instance.pk:
-            raise serializers.ValidationError({"parent": "A comment cannot reply to itself."})
+        parent = attrs.get("parent")
         if parent:
+            if parent.parent_id:
+                raise serializers.ValidationError({"parent": "Replies can only be one level deep."})
             book = book or parent.book
             chapter = chapter if "chapter" in attrs else parent.chapter
             attrs.setdefault("book", book)
