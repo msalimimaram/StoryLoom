@@ -103,7 +103,6 @@ export default function HomePage() {
       setChapters([]);
       setStages([]);
       setNotes([]);
-      setStandaloneNotes([]);
       setMembers([]);
       setSelectedChapter(null);
       return;
@@ -276,7 +275,7 @@ export default function HomePage() {
 
   async function signOut() {
     await fetch("/api/auth/logout", { method: "POST" });
-    setUser(null); setBooks([]); setSelected(null); setSelectedChapter(null);
+    setUser(null); setBooks([]); setSelected(null); setSelectedChapter(null); setStandaloneNotes([]);
   }
 
   return (
