@@ -248,6 +248,49 @@ def export_upload_path(instance, filename):
     return f"exports/{instance.owner_id}/{uuid.uuid4().hex}{extension}"
 
 
+class Publication(models.Model):
+    class AccessType(models.TextChoices):
+        FREE = "free", "Free"
+        PAID = "paid", "Paid"
+        SUBSCRIPTION = "subscription", "Subscription"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    book = models.OneToOneField(Book, on_delete=models.CASCADE, related_name="publication")
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="storyloom_publications")
+    slug = models.SlugField(max_length=180, unique=True)
+    title = models.CharField(max_length=240)
+    description = models.TextField(blank=True)
+    access_type = models.CharField(max_length=16, choices=AccessType.choices, default=AccessType.FREE)
+    price_minor = models.PositiveIntegerField(default=0)
+    currency = models.CharField(max_length=3, default="USD")
+    is_listed = models.BooleanField(default=True)
+    published_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-published_at"]
+
+
+class Entitlement(models.Model):
+    class Source(models.TextChoices):
+        GRANT = "grant", "Manual grant"
+        PURCHASE = "purchase", "Purchase"
+        SUBSCRIPTION = "subscription", "Subscription"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    publication = models.ForeignKey(Publication, on_delete=models.CASCADE, related_name="entitlements")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="storyloom_entitlements")
+    source = models.CharField(max_length=16, choices=Source.choices, default=Source.GRANT)
+    starts_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["publication", "user", "source"], name="unique_publication_entitlement_source")
+        ]
+
+
 class ExportArtifact(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name="exports")
