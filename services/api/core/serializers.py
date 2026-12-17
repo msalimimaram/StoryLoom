@@ -38,7 +38,7 @@ class BookSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Book
-        fields = ["id", "owner_id", "title", "description", "language", "status", "document", "revision_number", "expected_revision", "created_at", "updated_at"]
+        fields = ["id", "owner_id", "title", "description", "language", "status", "ai_processing_policy", "document", "revision_number", "expected_revision", "created_at", "updated_at"]
         read_only_fields = ["id", "owner_id", "revision_number", "created_at", "updated_at"]
 
     def validate_document(self, value):
