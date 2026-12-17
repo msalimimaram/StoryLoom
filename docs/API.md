@@ -90,6 +90,16 @@ AI suggestions are stored as pending proposals. No manuscript changes occur unti
 
 The optional local AI profile uses Ollama and open-weight models on infrastructure controlled by the operator. It does not use a commercial AI API. Model downloads and inference require local storage, RAM/VRAM, CPU/GPU, and power. Retrieval uses a local FTS index of sources explicitly marked public-domain or licensed; the index is not a training pipeline. Do not ingest copyrighted books without permission.
 
+## Discussion comments
+
+- `GET /comments/` — list comments in books the account can access.
+- `POST /comments/` — add a book/chapter comment or reply. Payload: `{"book":"...","chapter":"...","parent":null,"body":"..." }`.
+- `PATCH /comments/{id}/` — edit the comment body as its author or the book owner.
+- `DELETE /comments/{id}/` — delete as its author or the book owner.
+- `POST /comments/{id}/resolve/` — resolve a discussion as the book owner or an editor.
+
+Editors and commenters can create comments; readers can view but not write. Replies must remain in the same chapter thread. Block-level anchoring is supported by the optional `block_id` field. Comment activity is recorded in the book audit trail.
+
 ## Media assets
 
 - `GET /assets/` — list assets owned by the account or attached to books the account can access.
