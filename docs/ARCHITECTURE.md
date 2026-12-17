@@ -53,7 +53,7 @@ The example is a contract sketch, not a seeded book.
 
 - Client writes to a local recovery buffer immediately.
 - Server sync is attempted every 60 seconds only when dirty, plus explicit manual save and lifecycle-triggered flushes.
-- A five-minute snapshot is created only when the document changed.
+- Immutable revisions are recorded on accepted document saves. A revision is marked as a five-minute snapshot only when content changed and at least five minutes elapsed since the previous snapshot.
 - Every accepted revision is immutable and records author, parent revision, timestamp, schema version, and content hash.
 - Use optimistic concurrency with explicit conflict responses; do not silently overwrite.
 - For simultaneous edits, integrate a vetted CRDT library/protocol and test offline merge behavior before enabling multi-user live editing.
