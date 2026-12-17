@@ -45,7 +45,11 @@ async function proxy(request: NextRequest, context: RouteContext) {
     const headers = new Headers();
     const contentType = request.headers.get("content-type");
     if (contentType) headers.set("content-type", contentType);
-    headers.set("accept", "application/json");
+    headers.set("accept", request.headers.get("accept") ?? "application/json");
+    const range = request.headers.get("range");
+    if (range) headers.set("range", range);
+    const ifRange = request.headers.get("if-range");
+    if (ifRange) headers.set("if-range", ifRange);
     if (token) headers.set("authorization", `Bearer ${token}`);
     const body = ["GET", "HEAD"].includes(request.method) ? undefined : await request.clone().arrayBuffer();
     return fetch(target, { method: request.method, headers, body, cache: "no-store" });
@@ -77,6 +81,10 @@ async function proxy(request: NextRequest, context: RouteContext) {
   if (upstreamType) responseHeaders.set("content-type", upstreamType);
   const disposition = upstream.headers.get("content-disposition");
   if (disposition) responseHeaders.set("content-disposition", disposition);
+  for (const header of ["content-range", "accept-ranges", "content-length"]) {
+    const value = upstream.headers.get(header);
+    if (value) responseHeaders.set(header, value);
+  }
   responseHeaders.set("cache-control", "private, no-store");
   const response = new NextResponse(upstream.status === 204 ? null : await upstream.arrayBuffer(), {
     status: upstream.status,
