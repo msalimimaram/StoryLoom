@@ -30,6 +30,7 @@ from .serializers import (
     BookSerializer,
     ChapterRevisionSerializer,
     ChapterSerializer,
+    CommentSerializer,
     NoteSerializer,
     WorkflowStageSerializer,
 )
@@ -564,6 +565,70 @@ class NoteViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         self._ensure_book_access(serializer)
         serializer.save()
+
+
+class CommentViewSet(viewsets.ModelViewSet):
+    serializer_class = CommentSerializer
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+
+    def get_queryset(self):
+        return Comment.objects.filter(
+            Q(book__owner=self.request.user) | Q(book__memberships__user=self.request.user)
+        ).select_related("author", "book", "chapter").distinct()
+
+    def perform_create(self, serializer):
+        book = serializer.validated_data.get("book")
+        chapter = serializer.validated_data.get("chapter")
+        if book is None and chapter is not None:
+            book = chapter.book
+        if book is None:
+            raise ValidationError({"book": "A comment must belong to a book."})
+        can_comment = book.owner_id == self.request.user.id or BookMembership.objects.filter(
+            book=book,
+            user=self.request.user,
+            role__in=[BookMembership.Role.EDITOR, BookMembership.Role.COMMENTER],
+        ).exists()
+        if not can_comment:
+            raise PermissionDenied("Your book role does not allow commenting.")
+        comment = serializer.save(author=self.request.user, book=book)
+        AuditEvent.objects.create(
+            actor=self.request.user,
+            book=book,
+            event_type="comment.created",
+            metadata={"comment_id": str(comment.id), "chapter_id": str(chapter.id) if chapter else None},
+        )
+
+    def perform_update(self, serializer):
+        comment = serializer.instance
+        if comment.author_id != self.request.user.id and comment.book.owner_id != self.request.user.id:
+            raise PermissionDenied("Only the comment author or book owner can edit this comment.")
+        if "parent" in serializer.validated_data:
+            raise ValidationError({"parent": "A comment cannot be moved after it is created."})
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        if instance.author_id != self.request.user.id and instance.book.owner_id != self.request.user.id:
+            raise PermissionDenied("Only the comment author or book owner can delete this comment.")
+        instance.delete()
+
+    @action(detail=True, methods=["post"], url_path="resolve")
+    def resolve(self, request, pk=None):
+        comment = self.get_object()
+        can_resolve = comment.book.owner_id == request.user.id or BookMembership.objects.filter(
+            book=comment.book, user=request.user, role=BookMembership.Role.EDITOR
+        ).exists()
+        if not can_resolve:
+            raise PermissionDenied("Only the book owner or an editor can resolve comments.")
+        comment.status = Comment.Status.RESOLVED
+        comment.save(update_fields=["status", "updated_at"])
+        AuditEvent.objects.create(
+            actor=request.user,
+            book=comment.book,
+            event_type="comment.resolved",
+            metadata={"comment_id": str(comment.id)},
+        )
+        return Response(CommentSerializer(comment).data)
 
 
 class AssetViewSet(viewsets.ModelViewSet):
