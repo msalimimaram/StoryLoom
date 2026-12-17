@@ -34,6 +34,8 @@ Decisions below capture the agreed direction and initial engineering defaults.
 | D-028 | The initial local knowledge index is retrieval-only and accepts public-domain or licensed sources with provenance; no automatic self-training. | Accepted |
 | D-029 | Discussion comments support owner/editor/commenter/reader role distinctions and one-level replies. | Accepted |
 | D-030 | The first rich-content editor uses structured blocks, private media assets, KaTeX formulas, tabular tables, and JSON bar-chart previews. | Accepted |
+| D-031 | Public free/paid/subscription publication metadata is separate from private book workspaces; content and media access are both entitlement-checked. | Accepted |
+| D-032 | Paid checkout and payouts are not simulated; entitlements can be granted administratively until a payment provider and legal jurisdiction are selected. | Accepted |
 
 ## Operational constraints
 
