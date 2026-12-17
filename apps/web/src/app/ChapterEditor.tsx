@@ -87,7 +87,7 @@ export default function ChapterEditor({ chapter, locale, onSaved }: Props) {
     } catch {
       localStorage.removeItem(draftKey);
     }
-  }, [chapter.id, chapter.revision_number, chapter.document, draftKey]);
+  }, [chapter.id, draftKey]);
 
   useEffect(() => {
     if (!dirty) return;
