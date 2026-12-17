@@ -38,6 +38,7 @@ const copy = {
     standaloneNotes: "Quick notes",
     aiPolicy: "AI privacy", deviceOnly: "Device only", trustedServer: "Trusted server", hybrid: "Hybrid",
     aiPolicyNotice: "Trusted server mode sends this manuscript to your StoryLoom AI server for processing.",
+    exportBook: "Export book", exporting: "Preparing…", exportReady: "Export ready",
     role: "Role", editor: "Editor", commenter: "Commenter", reader: "Reader", remove: "Remove",
   },
   fa: {
@@ -56,6 +57,7 @@ const copy = {
     standaloneNotes: "یادداشت‌های مستقل",
     aiPolicy: "حریم خصوصی هوش مصنوعی", deviceOnly: "فقط دستگاه", trustedServer: "سرور مورد اعتماد", hybrid: "ترکیبی",
     aiPolicyNotice: "در حالت سرور مورد اعتماد، متن این کتاب برای پردازش به سرور هوش مصنوعی StoryLoom ارسال می‌شود.",
+    exportBook: "خروجی کتاب", exporting: "در حال آماده‌سازی…", exportReady: "فایل آماده شد",
     role: "نقش", editor: "ویرایشگر", commenter: "نظر‌دهنده", reader: "خواننده", remove: "حذف",
   },
 };
@@ -76,6 +78,9 @@ export default function HomePage() {
   const [members, setMembers] = useState<Member[]>([]);
   const [memberIdentity, setMemberIdentity] = useState("");
   const [memberRole, setMemberRole] = useState<Member["role"]>("reader");
+  const [exportFormat, setExportFormat] = useState<"md" | "docx" | "pdf" | "epub">("epub");
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportMessage, setExportMessage] = useState("");
   const [noteTitle, setNoteTitle] = useState("");
   const [noteBody, setNoteBody] = useState("");
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -184,6 +189,35 @@ export default function HomePage() {
       setBookTitle("");
     } catch (reason) { setError(reason instanceof Error ? reason.message : t.error); }
     finally { setBusy(false); }
+  }
+
+  async function exportBook() {
+    if (!selected) return;
+    setExportBusy(true); setExportMessage("");
+    try {
+      const created = await fetch(`/api/books/${selected.id}/exports`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ format: exportFormat }),
+      });
+      const artifact = await created.json() as { id: string; file_name: string; detail?: string };
+      if (!created.ok) throw new Error(artifact.detail || t.error);
+      const downloaded = await fetch(`/api/books/${selected.id}/exports/${artifact.id}/download`);
+      if (!downloaded.ok) throw new Error(t.error);
+      const blob = await downloaded.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = artifact.file_name;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(objectUrl);
+      setExportMessage(t.exportReady);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : t.error);
+    } finally {
+      setExportBusy(false);
+    }
   }
 
   async function updateAiPolicy(policy: Book["ai_processing_policy"]) {
@@ -369,6 +403,15 @@ export default function HomePage() {
                 <span className="panel-kicker">{selected.language.toUpperCase()} · {selected.status.toUpperCase()}</span>
                 <h2>{selectedChapter ? selectedChapter.title : selected.title}</h2>
                 <p>{t.revision} {selectedChapter?.revision_number ?? selected.revision_number} · {new Date(selected.updated_at).toLocaleDateString(locale === "fa" ? "fa-IR" : "en-US")}</p>
+                <div className="workspace-toolbar">
+                  {(selected.owner_id === user.id || members.some((member) => member.username === user.username && member.role === "editor")) && <div className="export-controls">
+                    <select value={exportFormat} onChange={(event) => setExportFormat(event.target.value as typeof exportFormat)} aria-label="Export format">
+                      <option value="epub">EPUB</option><option value="pdf">PDF</option><option value="docx">DOCX</option><option value="md">Markdown</option>
+                    </select>
+                    <button className="history-button" onClick={() => void exportBook()} disabled={exportBusy}>{exportBusy ? t.exporting : t.exportBook}</button>
+                    {exportMessage && <small>{exportMessage}</small>}
+                  </div>}
+                </div>
                 <div className="ai-policy-control">
                   <label>{t.aiPolicy}
                     <select value={selected.ai_processing_policy} disabled={busy || selected.owner_id !== user.id} onChange={(event) => void updateAiPolicy(event.target.value as Book["ai_processing_policy"])}>
