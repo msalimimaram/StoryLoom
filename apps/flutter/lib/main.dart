@@ -307,7 +307,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                   subtitle: Text('${book['status']} · ${book['language']}'),
                                   trailing: const Icon(Icons.chevron_right),
                                   onTap: () => Navigator.push(context, MaterialPageRoute(
-                                    builder: (_) => BookScreen(api: widget.api, book: book, isFa: widget.isFa),
+                                    builder: (_) => BookScreen(api: widget.api, book: book, userId: widget.user['id'].toString(), isFa: widget.isFa),
                                   )),
                                 ),
                               );
@@ -320,10 +320,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
 }
 
 class BookScreen extends StatefulWidget {
-  const BookScreen({required this.api, required this.book, required this.isFa, super.key});
+  const BookScreen({required this.api, required this.book, required this.userId, required this.isFa, super.key});
 
   final StoryLoomApi api;
   final Map<String, dynamic> book;
+  final String userId;
   final bool isFa;
 
   @override
@@ -419,7 +420,7 @@ class _BookScreenState extends State<BookScreen> {
                                   subtitle: Text('${widget.isFa ? 'نسخه' : 'Revision'} ${chapter['revision_number'] ?? 0}'),
                                   onTap: () async {
                                     await Navigator.push(context, MaterialPageRoute(
-                                      builder: (_) => ChapterEditorScreen(api: widget.api, chapter: chapter, isFa: widget.isFa),
+                                      builder: (_) => ChapterEditorScreen(api: widget.api, chapter: chapter, userId: widget.userId, isFa: widget.isFa),
                                     ));
                                     await loadChapters();
                                   },
@@ -434,10 +435,11 @@ class _BookScreenState extends State<BookScreen> {
 }
 
 class ChapterEditorScreen extends StatefulWidget {
-  const ChapterEditorScreen({required this.api, required this.chapter, required this.isFa, super.key});
+  const ChapterEditorScreen({required this.api, required this.chapter, required this.userId, required this.isFa, super.key});
 
   final StoryLoomApi api;
   final Map<String, dynamic> chapter;
+  final String userId;
   final bool isFa;
 
   @override
@@ -458,7 +460,7 @@ class _ChapterEditorScreenState extends State<ChapterEditorScreen> {
   String recoveryText = '';
 
   String get chapterId => widget.chapter['id'].toString();
-  String get draftKey => 'storyloom_draft_$chapterId';
+  String get draftKey => 'storyloom_draft_${widget.userId}_$chapterId';
 
   @override
   void initState() {
