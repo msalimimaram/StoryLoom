@@ -74,6 +74,15 @@ Chapter updates require `expected_revision` and return HTTP 409 for stale writes
 - Anonymous requests have a baseline rate limit.
 - The web API gateway uses same-origin checks for state-changing requests and HttpOnly, SameSite cookies.
 
+## Media assets
+
+- `GET /assets/` — list assets owned by the account or attached to books the account can access.
+- `POST /assets/` — upload a private asset using multipart form data. Fields: `file`, optional `book`, optional `chapter`, and `kind` (`image`, `audio`, `video`, `document`, `other`).
+- `GET /assets/{id}/download/` — authenticated download/inline stream.
+- `DELETE /assets/{id}/` — delete an asset if the account owns it or owns its book.
+
+Uploads are limited to 100 MB and a controlled extension allowlist. Assets are stored outside the public web root, use UUID-based storage names, and expose a SHA-256 checksum. Book collaborators can read attached assets; only owners/editors can upload and only the asset owner or book owner can delete. The local Compose stack persists uploads in a Docker volume.
+
 ## Planned contract areas
 
-Invitations and membership administration, comments/suggestions, rich-media assets, autosave/snapshot endpoints, AI proposals/reports, exports, publishing, and commerce are not implemented yet. Do not treat these as available API capabilities until their contracts and tests are added.
+Comments/suggestions, live concurrent editing, rich drawing tools, autosave snapshots beyond the current revision markers, AI proposals/reports, export rendering, publishing, and commerce are not implemented yet. Do not treat these as available API capabilities until their contracts and tests are added.
