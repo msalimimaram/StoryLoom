@@ -243,6 +243,28 @@ class Comment(models.Model):
         ordering = ["created_at"]
 
 
+def export_upload_path(instance, filename):
+    extension = Path(filename).suffix.lower()[:12]
+    return f"exports/{instance.owner_id}/{uuid.uuid4().hex}{extension}"
+
+
+class ExportArtifact(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name="exports")
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="storyloom_exports")
+    file_format = models.CharField(max_length=8)
+    source_manifest = models.JSONField(default=dict)
+    file = models.FileField(upload_to=export_upload_path)
+    original_filename = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=120)
+    file_size = models.PositiveBigIntegerField()
+    checksum = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
 class AuditEvent(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
