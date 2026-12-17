@@ -20,6 +20,7 @@ export type EditableChapter = {
 type Props = {
   chapter: EditableChapter;
   locale: "en" | "fa";
+  userId: number;
   onSaved: (chapter: EditableChapter) => void;
 };
 
@@ -53,7 +54,7 @@ const blockTypes: RichBlockType[] = [
   "table", "chart", "formula", "audio", "video",
 ];
 
-export default function ChapterEditor({ chapter, locale, onSaved }: Props) {
+export default function ChapterEditor({ chapter, locale, userId, onSaved }: Props) {
   const t = labels[locale];
   const [blocks, setBlocks] = useState<RichBlock[]>(chapter.document?.blocks ?? []);
   const [revision, setRevision] = useState(chapter.revision_number);
@@ -63,7 +64,7 @@ export default function ChapterEditor({ chapter, locale, onSaved }: Props) {
   const [staleDraft, setStaleDraft] = useState(false);
   const blocksRef = useRef(blocks);
   const saveRef = useRef<() => Promise<void>>(async () => undefined);
-  const draftKey = `storyloom:draft:${chapter.id}`;
+  const draftKey = `storyloom:draft:${userId}:${chapter.id}`;
 
   blocksRef.current = blocks;
 
