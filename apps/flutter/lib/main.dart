@@ -345,13 +345,15 @@ class _BookScreenState extends State<BookScreen> {
   Future<void> loadChapters() async {
     try {
       final result = await widget.api.requestJson('GET', 'chapters/') as List<dynamic>;
-      if (mounted) setState(() {
-        chapters = result.cast<Map<String, dynamic>>()
-            .where((chapter) => chapter['book'].toString() == widget.book['id'].toString())
-            .toList();
-        loading = false;
-        error = '';
-      });
+      if (mounted) {
+        setState(() {
+          chapters = result.cast<Map<String, dynamic>>()
+              .where((chapter) => chapter['book'].toString() == widget.book['id'].toString())
+              .toList();
+          loading = false;
+          error = '';
+        });
+      }
     } catch (reason) {
       if (mounted) setState(() { loading = false; error = reason.toString(); });
     }
