@@ -40,7 +40,7 @@ const copy = {
     aiPolicy: "AI privacy", deviceOnly: "Device only", trustedServer: "Trusted server", hybrid: "Hybrid",
     aiPolicyNotice: "Trusted server mode sends this manuscript to your StoryLoom AI server for processing.",
     exportBook: "Export book", exporting: "Preparing…", exportReady: "Export ready", explore: "Explore books",
-    publishing: "Public publishing", publicSlug: "Public URL slug", accessType: "Access", freeAccess: "Free", paidAccess: "Paid", subscriptionAccess: "Subscription", price: "Price", publish: "Publish / update", unpublish: "Unpublish", publicPage: "Open public page",
+    publishing: "Public publishing", publicSlug: "Public URL slug", accessType: "Access", freeAccess: "Free", paidAccess: "Paid", subscriptionAccess: "Subscription", price: "Price", currency: "Currency", publish: "Publish / update", unpublish: "Unpublish", publicPage: "Open public page", publishingBusy: "Publishing…", publicationSaved: "Publication settings saved",
     role: "Role", editor: "Editor", commenter: "Commenter", reader: "Reader", remove: "Remove",
   },
   fa: {
@@ -60,7 +60,7 @@ const copy = {
     aiPolicy: "حریم خصوصی هوش مصنوعی", deviceOnly: "فقط دستگاه", trustedServer: "سرور مورد اعتماد", hybrid: "ترکیبی",
     aiPolicyNotice: "در حالت سرور مورد اعتماد، متن این کتاب برای پردازش به سرور هوش مصنوعی StoryLoom ارسال می‌شود.",
     exportBook: "خروجی کتاب", exporting: "در حال آماده‌سازی…", exportReady: "فایل آماده شد", explore: "کاوش کتاب‌ها",
-    publishing: "انتشار عمومی", publicSlug: "نشانی عمومی", accessType: "نوع دسترسی", freeAccess: "رایگان", paidAccess: "پولی", subscriptionAccess: "اشتراکی", price: "قیمت", publish: "انتشار / به‌روزرسانی", unpublish: "لغو انتشار", publicPage: "مشاهده صفحه عمومی",
+    publishing: "انتشار عمومی", publicSlug: "نشانی عمومی", accessType: "نوع دسترسی", freeAccess: "رایگان", paidAccess: "پولی", subscriptionAccess: "اشتراکی", price: "قیمت", currency: "واحد پول", publish: "انتشار / به‌روزرسانی", unpublish: "لغو انتشار", publicPage: "مشاهده صفحه عمومی", publishingBusy: "در حال انتشار…", publicationSaved: "تنظیمات انتشار ذخیره شد",
     role: "نقش", editor: "ویرایشگر", commenter: "نظر‌دهنده", reader: "خواننده", remove: "حذف",
   },
 };
@@ -243,7 +243,7 @@ export default function HomePage() {
       if (!response.ok) throw new Error(result.detail || t.error);
       setPublication(result as Publication);
       await refreshSelectedBook();
-      setPublicationMessage(t.exportReady);
+      setPublicationMessage(t.publicationSaved);
     } catch (reason) { setError(reason instanceof Error ? reason.message : t.error); }
     finally { setPublicationBusy(false); }
   }
@@ -494,10 +494,10 @@ export default function HomePage() {
                       </select>
                     </label>
                     {publicationAccess !== "free" && <label>{t.price}<input type="number" min="0.01" step="0.01" value={publicationPrice} onChange={(event) => setPublicationPrice(event.target.value)}/></label>}
-                    <label>Currency<input maxLength={3} value={publicationCurrency} onChange={(event) => setPublicationCurrency(event.target.value.toUpperCase())}/></label>
+                    <label>{t.currency}<input maxLength={3} value={publicationCurrency} onChange={(event) => setPublicationCurrency(event.target.value.toUpperCase())}/></label>
                   </div>
                   <div className="publication-settings-actions">
-                    <button className="solid-button" onClick={() => void publishSelectedBook()} disabled={publicationBusy || !publicationSlug.trim()}>{publicationBusy ? t.exporting : t.publish}</button>
+                    <button className="solid-button" onClick={() => void publishSelectedBook()} disabled={publicationBusy || !publicationSlug.trim()}>{publicationBusy ? t.publishingBusy : t.publish}</button>
                     {publication?.is_listed && <button className="history-button" onClick={() => void unpublishSelectedBook()} disabled={publicationBusy}>{t.unpublish}</button>}
                     {publication?.is_listed && <a className="publication-public-link" href={`/publications/${publication.slug}`} target="_blank" rel="noreferrer">{t.publicPage} ↗</a>}
                     {publicationMessage && <small>{publicationMessage}</small>}
