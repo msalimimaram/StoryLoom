@@ -10,6 +10,8 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import OxmlElement
 from docx.shared import Inches
 from PIL import Image as PILImage, ImageOps
 from reportlab.lib import colors
@@ -130,6 +132,24 @@ def render_markdown(book, assets):
     return "\n".join(parts).strip() + "\n"
 
 
+def apply_docx_direction(document, rtl):
+    if not rtl:
+        return
+    paragraphs = list(document.paragraphs)
+    for table in document.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                paragraphs.extend(cell.paragraphs)
+    for paragraph in paragraphs:
+        paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        paragraph_properties = paragraph._p.get_or_add_pPr()
+        paragraph_properties.append(OxmlElement("w:bidi"))
+        for run in paragraph.runs:
+            run_properties = run._r.get_or_add_rPr()
+            run_properties.append(OxmlElement("w:rtl"))
+            run.font.name = "Arial"
+
+
 def render_docx(book, assets):
     document = Document()
     document.add_heading(book.title, 0)
@@ -180,6 +200,7 @@ def render_docx(book, assets):
                 paragraph.style = "Quote"
             else:
                 document.add_paragraph(text)
+    apply_docx_direction(document, book.language.startswith("fa"))
     output = io.BytesIO()
     document.save(output)
     return output.getvalue()
@@ -205,9 +226,10 @@ def render_pdf(book, assets):
     if font_path.exists() and "StoryLoomDejaVu" not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(TTFont("StoryLoomDejaVu", str(font_path)))
         font_name = "StoryLoomDejaVu"
-    body = ParagraphStyle("StoryLoomBody", parent=styles["BodyText"], fontName=font_name, fontSize=9, leading=14, spaceAfter=7, alignment=TA_LEFT)
-    heading = ParagraphStyle("StoryLoomHeading", parent=styles["Heading2"], fontName=font_name, fontSize=15, leading=20, spaceBefore=12, spaceAfter=8)
-    title_style = ParagraphStyle("StoryLoomTitle", parent=styles["Title"], fontName=font_name, fontSize=23, leading=29, spaceAfter=14)
+    text_alignment = TA_RIGHT if book.language.startswith("fa") else TA_LEFT
+    body = ParagraphStyle("StoryLoomBody", parent=styles["BodyText"], fontName=font_name, fontSize=9, leading=14, spaceAfter=7, alignment=text_alignment)
+    heading = ParagraphStyle("StoryLoomHeading", parent=styles["Heading2"], fontName=font_name, fontSize=15, leading=20, spaceBefore=12, spaceAfter=8, alignment=text_alignment)
+    title_style = ParagraphStyle("StoryLoomTitle", parent=styles["Title"], fontName=font_name, fontSize=23, leading=29, spaceAfter=14, alignment=text_alignment)
     story = [Paragraph(escape(_rtl(book.title)), title_style)]
     if book.description:
         story.append(Paragraph(escape(_rtl(book.description)), body))
