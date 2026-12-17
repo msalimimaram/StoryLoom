@@ -649,7 +649,7 @@ class _ChapterEditorScreenState extends State<ChapterEditorScreen> {
           ],
         ),
         floatingActionButton: FloatingActionButton.extended(
-          onPressed: initialized ? _addParagraph : null,
+          onPressed: initialized && !conflict ? _addParagraph : null,
           icon: const Icon(Icons.add),
           label: Text(widget.isFa ? 'افزودن پاراگراف' : 'Add paragraph'),
         ),
