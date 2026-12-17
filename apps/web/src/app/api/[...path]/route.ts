@@ -66,6 +66,7 @@ async function proxy(request: NextRequest, context: RouteContext) {
       rotatedRefresh = tokens.refresh;
       upstream = await send(access);
     } else {
+      access = undefined;
       jar.delete(ACCESS_COOKIE);
       jar.delete(REFRESH_COOKIE);
     }
