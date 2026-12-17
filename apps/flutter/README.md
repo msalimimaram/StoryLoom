@@ -4,7 +4,11 @@ The Flutter application targets Android, iOS, Windows, macOS, and Linux where su
 
 ## Run locally
 
-Install Flutter 3.24+ and start the StoryLoom API with Docker Compose.
+Install Flutter 3.24+ and start the StoryLoom API with Docker Compose. Platform-specific runner folders are not committed yet. Generate the local runners once from this directory:
+
+```bash
+flutter create . --platforms=android,ios,windows,macos,linux
+```
 
 Android emulator:
 
