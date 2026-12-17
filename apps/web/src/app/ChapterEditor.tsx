@@ -29,6 +29,8 @@ type AIProposal = {
 };
 type AIReport = {
   id: string;
+  chapter: string | null;
+  created_at: string;
   report: {
     summary: string;
     strengths: string[];
@@ -68,6 +70,7 @@ const labels = {
     snapshot: "Snapshot", by: "by", draw: "Open drawing pad", clear: "Clear", useDrawing: "Use drawing",
     ai: "StoryLoom Intelligence", aiInstruction: "What should StoryLoom review or improve?", suggest: "Suggest improvements",
     analyze: "Analyze chapter", accept: "Accept proposal", reject: "Reject",
+    compare: "Compare latest reports", changedSections: "Changed report sections",
     conflict: "A newer server version exists. Your local draft is preserved; reload and compare before continuing.",
     staleDraft: "A local draft from an older server revision was found and preserved separately. It was not applied automatically.",
     revision: "Revision",
@@ -84,6 +87,7 @@ const labels = {
     snapshot: "نسخه پشتیبان", by: "توسط", draw: "باز کردن صفحه طراحی", clear: "پاک کردن", useDrawing: "ثبت طراحی",
     ai: "هوش داستان‌لوم", aiInstruction: "از StoryLoom بخواه چه چیزی را بررسی یا بهتر کند", suggest: "پیشنهاد بهبود",
     analyze: "تحلیل فصل", accept: "پذیرش پیشنهاد", reject: "رد پیشنهاد",
+    compare: "مقایسه دو گزارش اخیر", changedSections: "بخش‌های تغییرکرده گزارش",
     conflict: "نسخه جدیدتری روی سرور وجود دارد. پیش‌نویس محلی حفظ شده است؛ پیش از ادامه، نسخه‌ها را مقایسه کنید.",
     staleDraft: "پیش‌نویس محلی مربوط به نسخه قدیمی‌تری پیدا شد و جداگانه حفظ شده است؛ به‌صورت خودکار اعمال نشد.",
     revision: "نسخه",
@@ -113,6 +117,8 @@ export default function ChapterEditor({ chapter, locale, userId, aiEnabled, onSa
   const [aiBusy, setAiBusy] = useState(false);
   const [proposal, setProposal] = useState<AIProposal | null>(null);
   const [analysis, setAnalysis] = useState<AIReport | null>(null);
+  const [reports, setReports] = useState<AIReport[]>([]);
+  const [comparison, setComparison] = useState<string[]>([]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const blocksRef = useRef(blocks);
   const saveRef = useRef<() => Promise<void>>(async () => undefined);
@@ -151,6 +157,18 @@ export default function ChapterEditor({ chapter, locale, userId, aiEnabled, onSa
       savedAt: new Date().toISOString(),
     }));
   }, [blocks, dirty, draftKey, revision]);
+
+  useEffect(() => {
+    if (!aiEnabled) {
+      setReports([]);
+      setComparison([]);
+      return;
+    }
+    fetch(`/api/books/${chapter.book}/ai/reports`, { cache: "no-store" })
+      .then((response) => response.ok ? response.json() : [])
+      .then((items: AIReport[]) => setReports(items.filter((item) => item.chapter === chapter.id)))
+      .catch(() => undefined);
+  }, [aiEnabled, chapter.book, chapter.id]);
 
   const save = useCallback(async () => {
     if (!dirty || saving) return;
@@ -251,12 +269,26 @@ export default function ChapterEditor({ chapter, locale, userId, aiEnabled, onSa
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.detail || t.conflict);
-      setAnalysis(result as AIReport);
+      const savedReport = result as AIReport;
+      setAnalysis(savedReport);
+      setReports((previous) => [savedReport, ...previous.filter((item) => item.id !== savedReport.id)]);
     } catch (reason) {
       setMessage(reason instanceof Error ? reason.message : t.conflict);
     } finally {
       setAiBusy(false);
     }
+  }
+
+  async function compareReports() {
+    if (reports.length < 2) return;
+    const query = new URLSearchParams({ first: reports[1].id, second: reports[0].id });
+    const response = await fetch(`/api/books/${chapter.book}/ai/reports/compare?${query.toString()}`, { cache: "no-store" });
+    if (!response.ok) {
+      setMessage(t.conflict);
+      return;
+    }
+    const result = await response.json() as { changed_sections: string[] };
+    setComparison(result.changed_sections);
   }
 
   async function resolveProposal(action: "accept" | "reject") {
