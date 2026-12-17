@@ -5,18 +5,20 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Q
-from django.http import JsonResponse
+from django.http import FileResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .models import AuditEvent, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Note, WorkflowStage
+from .models import Asset, AuditEvent, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Note, WorkflowStage
 from .permissions import BookAccessPermission, ChapterAccessPermission
 from .serializers import (
+    AssetSerializer,
     BookMembershipSerializer,
     BookRevisionSerializer,
     BookSerializer,
@@ -337,6 +339,53 @@ class NoteViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         self._ensure_book_access(serializer)
         serializer.save()
+
+
+class AssetViewSet(viewsets.ModelViewSet):
+    serializer_class = AssetSerializer
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
+    http_method_names = ["get", "post", "delete", "head", "options"]
+
+    def get_queryset(self):
+        return Asset.objects.filter(
+            Q(owner=self.request.user)
+            | Q(book__owner=self.request.user)
+            | Q(book__memberships__user=self.request.user)
+        ).distinct()
+
+    def perform_create(self, serializer):
+        book = serializer.validated_data.get("book")
+        if book and not Book.objects.filter(
+            Q(owner=self.request.user)
+            | Q(memberships__user=self.request.user, memberships__role=BookMembership.Role.EDITOR),
+            pk=book.pk,
+        ).exists():
+            raise PermissionDenied("You do not have edit access to this book.")
+        serializer.save(owner=self.request.user)
+
+    def perform_destroy(self, instance):
+        can_delete = instance.owner_id == self.request.user.id
+        if instance.book_id and instance.book.owner_id == self.request.user.id:
+            can_delete = True
+        if not can_delete:
+            raise PermissionDenied("Only the asset owner or book owner can delete this asset.")
+        instance.file.delete(save=False)
+        instance.delete()
+
+    @action(detail=True, methods=["get"], url_path="download")
+    def download(self, request, pk=None):
+        asset = self.get_object()
+        is_safe_inline = asset.kind in {Asset.Kind.IMAGE, Asset.Kind.AUDIO, Asset.Kind.VIDEO}
+        response = FileResponse(
+            asset.file.open("rb"),
+            as_attachment=not is_safe_inline,
+            filename=asset.original_filename,
+            content_type=asset.content_type,
+        )
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Cache-Control"] = "private, no-store"
+        return response
 
 
 class WorkflowStageViewSet(
