@@ -93,6 +93,21 @@ jobs:
         run: docker compose --profile ai config --quiet
       - name: Build backend and AI containers
         run: docker compose build api ai
+      - name: Start PostgreSQL and API
+        run: docker compose up -d db api
+      - name: Smoke-test API health endpoint
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://localhost:8000/api/health/; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs api
+          exit 1
+      - name: Stop core stack
+        if: always()
+        run: docker compose down
 
   flutter:
     name: Flutter client analysis
