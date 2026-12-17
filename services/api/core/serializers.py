@@ -1,7 +1,7 @@
 from django.contrib.auth import get_user_model, password_validation
 from rest_framework import serializers
 
-from .models import Book, Chapter, Note, WorkflowStage
+from .models import Book, BookRevision, Chapter, Note, WorkflowStage
 
 User = get_user_model()
 
@@ -49,6 +49,15 @@ class BookSerializer(serializers.ModelSerializer):
         if self.instance and "expected_revision" not in attrs:
             raise serializers.ValidationError({"expected_revision": "This field is required when updating a book."})
         return attrs
+
+
+class BookRevisionSerializer(serializers.ModelSerializer):
+    author_username = serializers.CharField(source="author.username", read_only=True)
+
+    class Meta:
+        model = BookRevision
+        fields = ["id", "number", "author_username", "document", "content_hash", "previous_hash", "created_at"]
+        read_only_fields = fields
 
 
 class ChapterSerializer(serializers.ModelSerializer):
