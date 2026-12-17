@@ -381,7 +381,16 @@ export default function HomePage() {
                 </div>
               </div>
               {selectedChapter ? (
-                <ChapterEditor key={selectedChapter.id} chapter={selectedChapter} locale={locale} userId={user.id} aiEnabled={selected.ai_processing_policy !== "device_only"} onSaved={handleChapterSaved}/>
+                <ChapterEditor
+                  key={selectedChapter.id}
+                  chapter={selectedChapter}
+                  locale={locale}
+                  userId={user.id}
+                  aiEnabled={selected.ai_processing_policy !== "device_only"}
+                  canComment={selected.owner_id === user.id || members.some((member) => member.username === user.username && ["editor", "commenter"].includes(member.role))}
+                  canResolve={selected.owner_id === user.id || members.some((member) => member.username === user.username && member.role === "editor")}
+                  onSaved={handleChapterSaved}
+                />
               ) : (
                 <div className="workspace-grid">
                   <section className="workspace-card">
