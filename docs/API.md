@@ -1,0 +1,73 @@
+# StoryLoom API — Initial Contract
+
+Base URL: `/api/`. All endpoints except health, registration, and token issuance require a JWT access token. The web client communicates through the same-origin Next.js gateway, which keeps JWTs in HttpOnly cookies.
+
+## Authentication
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/health/` | Service health |
+| POST | `/auth/register/` | Create an account |
+| POST | `/auth/token/` | Obtain access and refresh tokens |
+| POST | `/auth/token/refresh/` | Rotate refresh token and issue a new access token |
+| POST | `/auth/token/blacklist/` | Revoke a refresh token |
+| GET | `/auth/me/` | Current account |
+
+Registration accepts `username`, `email`, and `password`. Passwords are validated with Django's configured validators and stored using Django's password hashing.
+
+## Books
+
+- `GET /books/` — list books the user owns or has been explicitly added to.
+- `POST /books/` — create a private book. The API creates the initial immutable revision and nine writing workflow stages.
+- `GET /books/{id}/` — retrieve a book.
+- `PATCH /books/{id}/` or `PUT /books/{id}/` — update metadata/document.
+
+Every update must include `expected_revision`. A stale revision returns HTTP 409; clients must reload and reconcile rather than silently overwrite another writer's work.
+
+Example document shape:
+
+```json
+{
+  "schemaVersion": 1,
+  "direction": "auto",
+  "blocks": [
+    { "id": "stable-id", "type": "paragraph", "text": "Draft text" }
+  ]
+}
+```
+
+## Revision history
+
+- `GET /books/{id}/revisions/` — read immutable revision history.
+- `POST /books/{id}/revisions/` — restore a previous revision as a new revision.
+
+Restore payload:
+
+```json
+{
+  "revision_id": "revision-uuid",
+  "expected_revision": 4
+}
+```
+
+The previous revision is never overwritten. The new revision links to the prior hash, and an audit event records the restoration.
+
+## Chapters, notes, and workflow
+
+- `GET/POST /chapters/`, `GET/PATCH/PUT/DELETE /chapters/{id}/`
+- `GET/POST /notes/`, `GET/PATCH/PUT/DELETE /notes/{id}/`
+- `GET /workflow-stages/`, `GET/PATCH/PUT /workflow-stages/{id}/`
+
+Chapter writes require ownership or editor membership. Readers can view but cannot edit. Notes are private to the note owner and may optionally link to an accessible book/chapter. Workflow status and notes can be updated by the book owner or an editor.
+
+## Security semantics
+
+- Book list/detail querysets are tenant-scoped.
+- Object-level permissions enforce collaborator roles.
+- JWT access lifetime is short; refresh tokens rotate and are blacklisted after rotation.
+- Anonymous requests have a baseline rate limit.
+- The web API gateway uses same-origin checks for state-changing requests and HttpOnly, SameSite cookies.
+
+## Planned contract areas
+
+Invitations and membership administration, comments/suggestions, rich-media assets, autosave/snapshot endpoints, AI proposals/reports, exports, publishing, and commerce are not implemented yet. Do not treat these as available API capabilities until their contracts and tests are added.
