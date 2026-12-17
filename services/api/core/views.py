@@ -5,7 +5,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET
-from rest_framework import status, viewsets
+from rest_framework import mixins, status, viewsets
 from rest_framework.exceptions import APIException, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -125,7 +125,12 @@ class NoteViewSet(viewsets.ModelViewSet):
         serializer.save(owner=self.request.user)
 
 
-class WorkflowStageViewSet(viewsets.ReadOnlyModelViewSet):
+class WorkflowStageViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
+    viewsets.GenericViewSet,
+):
     serializer_class = WorkflowStageSerializer
     permission_classes = [IsAuthenticated]
 
@@ -134,26 +139,19 @@ class WorkflowStageViewSet(viewsets.ReadOnlyModelViewSet):
             Q(book__owner=self.request.user) | Q(book__memberships__user=self.request.user)
         ).distinct()
 
-    def partial_update(self, request, *args, **kwargs):
-        instance = self.get_object()
-        can_edit = instance.book.owner_id == request.user.id or BookMembership.objects.filter(
-            book=instance.book, user=request.user, role=BookMembership.Role.EDITOR
+    def _ensure_edit_access(self, instance):
+        can_edit = instance.book.owner_id == self.request.user.id or BookMembership.objects.filter(
+            book=instance.book, user=self.request.user, role=BookMembership.Role.EDITOR
         ).exists()
         if not can_edit:
             raise PermissionDenied("You cannot update this workflow.")
-        serializer = self.get_serializer(instance, data=request.data, partial=True)
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(serializer.data)
 
     def update(self, request, *args, **kwargs):
         instance = self.get_object()
-        can_edit = instance.book.owner_id == request.user.id or BookMembership.objects.filter(
-            book=instance.book, user=request.user, role=BookMembership.Role.EDITOR
-        ).exists()
-        if not can_edit:
-            raise PermissionDenied("You cannot update this workflow.")
-        serializer = self.get_serializer(instance, data=request.data)
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(serializer.data)
+        self._ensure_edit_access(instance)
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        self._ensure_edit_access(instance)
+        return super().partial_update(request, *args, **kwargs)
