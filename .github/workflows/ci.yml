@@ -80,3 +80,14 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Run knowledge retrieval tests
         run: python -m unittest discover -s tests -v
+
+  infra:
+    name: Compose configuration checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Validate default Compose profile
+        run: docker compose config --quiet
+      - name: Validate optional AI Compose profile
+        run: docker compose --profile ai config --quiet
