@@ -47,7 +47,7 @@ Implemented foundations:
 - Standalone and book-linked personal notes.
 - Nine default writing workflow stages for each newly created book.
 - Immutable book and chapter revisions, hash chaining, optimistic concurrency checks, revision restore, and five-minute changed-content snapshot markers.
-- Owner-managed collaborator roles with chapter-level authorization.
+- Owner-managed collaborator roles, commenter/read-only permissions, and threaded chapter discussions with resolution.
 - Structured chapter editor with immediate account-scoped browser recovery drafts and 60-second dirty-only server autosave.
 - Authenticated private media upload/download for images, audio, video, and documents, with size/type checks and SHA-256 checksums.
 - Optional self-hosted StoryLoom Intelligence service with per-book server-processing consent, structured suggestions, analysis reports, report comparison, and explicit proposal acceptance.
@@ -57,6 +57,6 @@ See [API contracts](docs/API.md), [Product Requirements](docs/PRD.md), [Architec
 
 ## Important limitations
 
-This is an actively developed foundation, not a production-ready publishing platform yet. Rich drawing tools and full rich-media layout controls, real-time concurrent editing, export rendering, AI report comparison UI, model/hardware tuning, payments, email verification, password recovery, and production deployment hardening remain future implementation work. The development Docker configuration is not suitable for public production use as-is.
+This is an actively developed foundation, not a production-ready publishing platform yet. Rich drawing tools and full rich-media layout controls, real-time concurrent editing, export rendering, AI report comparison UI, model/hardware tuning, real-time CRDT collaboration, payments, email verification, password recovery, and production deployment hardening remain future implementation work. The development Docker configuration is not suitable for public production use as-is.
 
 No license has been selected yet. Until a license is added, all rights remain with the copyright holder.
