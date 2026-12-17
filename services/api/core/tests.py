@@ -2,6 +2,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -209,3 +210,47 @@ class BookPrivacyTests(TestCase):
         self.assertEqual(chapter.revision_number, 2)
         self.assertEqual(chapter.document, first_document)
         self.assertEqual(chapter.revisions.count(), 3)
+
+
+
+class AssetAccessTests(TestCase):
+    def setUp(self):
+        user_model = get_user_model()
+        self.owner = user_model.objects.create_user(username="asset-owner", email="asset-owner@example.test", password="test-password-123")
+        self.collaborator = user_model.objects.create_user(username="asset-editor", email="asset-editor@example.test", password="test-password-123")
+        self.outsider = user_model.objects.create_user(username="asset-outsider", email="asset-outsider@example.test", password="test-password-123")
+        self.book = Book.objects.create(owner=self.owner, title="Media book")
+        BookMembership.objects.create(book=self.book, user=self.collaborator, role=BookMembership.Role.EDITOR)
+        self.client = APIClient()
+
+    def test_asset_upload_is_private_and_available_to_book_collaborators(self):
+        self.client.force_authenticate(user=self.owner)
+        upload = SimpleUploadedFile("cover.png", b"storyloom-image-bytes", content_type="image/png")
+        response = self.client.post("/api/assets/", {
+            "book": str(self.book.id),
+            "kind": "image",
+            "file": upload,
+        }, format="multipart")
+        self.assertEqual(response.status_code, 201)
+        asset_id = response.data["id"]
+        self.assertEqual(response.data["file_name"], "cover.png")
+        self.assertEqual(response.data["file_size"], len(b"storyloom-image-bytes"))
+
+        self.client.force_authenticate(user=self.collaborator)
+        download = self.client.get(f"/api/assets/{asset_id}/download/")
+        self.assertEqual(download.status_code, 200)
+        self.assertEqual(b"".join(download.streaming_content), b"storyloom-image-bytes")
+
+        self.client.force_authenticate(user=self.outsider)
+        denied = self.client.get(f"/api/assets/{asset_id}/download/")
+        self.assertEqual(denied.status_code, 404)
+
+    def test_asset_upload_rejects_unsupported_extensions(self):
+        self.client.force_authenticate(user=self.owner)
+        upload = SimpleUploadedFile("payload.exe", b"not-allowed", content_type="application/octet-stream")
+        response = self.client.post("/api/assets/", {
+            "book": str(self.book.id),
+            "kind": "other",
+            "file": upload,
+        }, format="multipart")
+        self.assertEqual(response.status_code, 400)
