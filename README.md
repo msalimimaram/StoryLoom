@@ -48,7 +48,7 @@ Implemented foundations:
 - Nine default writing workflow stages for each newly created book.
 - Immutable book and chapter revisions, hash chaining, optimistic concurrency checks, revision restore, and five-minute changed-content snapshot markers.
 - Owner-managed collaborator roles, commenter/read-only permissions, and threaded chapter discussions with resolution.
-- Structured chapter editor with immediate account-scoped browser recovery drafts and 60-second dirty-only server autosave.
+- Structured chapter editor with paragraphs, headings, quotes, tables, bar charts, LaTeX formulas, drawing canvas, image/audio/video blocks, immediate account-scoped browser recovery drafts, and 60-second dirty-only server autosave.
 - Authenticated private media upload/download for images, audio, video, and documents, with size/type checks and SHA-256 checksums.
 - Optional self-hosted StoryLoom Intelligence service with per-book server-processing consent, structured suggestions, analysis reports, report comparison, and explicit proposal acceptance.
 - Initial bilingual web sign-in/library/workspace shell.
