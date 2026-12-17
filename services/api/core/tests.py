@@ -1,7 +1,34 @@
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
-from .models import Book, BookRevision
+
+from .models import Book, BookMembership, BookRevision, Chapter, Note, WorkflowStage
+
+
+class AuthenticationTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+    def test_registration_creates_user_and_password_hash(self):
+        response = self.client.post("/api/auth/register/", {
+            "username": "new-author",
+            "email": "author@example.test",
+            "password": "a-very-long-password-123",
+        }, format="json")
+        self.assertEqual(response.status_code, 201)
+        user = get_user_model().objects.get(username="new-author")
+        self.assertNotEqual(user.password, "a-very-long-password-123")
+        self.assertTrue(user.check_password("a-very-long-password-123"))
+
+    def test_registration_rejects_duplicate_email(self):
+        user_model = get_user_model()
+        user_model.objects.create_user(username="first", email="same@example.test", password="some-password-123")
+        response = self.client.post("/api/auth/register/", {
+            "username": "second",
+            "email": "SAME@example.test",
+            "password": "another-password-123",
+        }, format="json")
+        self.assertEqual(response.status_code, 400)
 
 
 class BookPrivacyTests(TestCase):
@@ -33,3 +60,55 @@ class BookPrivacyTests(TestCase):
         revision.document = {"changed": True}
         with self.assertRaises(ValueError):
             revision.save()
+        with self.assertRaises(ValueError):
+            revision.delete()
+
+    def test_other_member_cannot_access_book(self):
+        self.client.force_authenticate(user=self.other)
+        response = self.client.get(f"/api/books/{self.book.id}/")
+        self.assertEqual(response.status_code, 404)
+
+    def test_editor_can_read_but_reader_cannot_change_chapter(self):
+        chapter = Chapter.objects.create(book=self.book, title="Chapter one")
+        BookMembership.objects.create(book=self.book, user=self.other, role=BookMembership.Role.READER)
+        self.client.force_authenticate(user=self.other)
+        read_response = self.client.get(f"/api/chapters/{chapter.id}/")
+        self.assertEqual(read_response.status_code, 200)
+        update_response = self.client.patch(f"/api/chapters/{chapter.id}/", {"title": "Tampered"}, format="json")
+        self.assertEqual(update_response.status_code, 403)
+
+    def test_book_create_bootstraps_workflow_and_revision(self):
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.post("/api/books/", {"title": "New book"}, format="json")
+        self.assertEqual(response.status_code, 201)
+        created = Book.objects.get(pk=response.data["id"])
+        self.assertEqual(created.revisions.count(), 1)
+        self.assertEqual(created.workflow_stages.count(), 9)
+
+    def test_stale_book_update_returns_conflict(self):
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.patch(
+            f"/api/books/{self.book.id}/",
+            {"title": "New title", "expected_revision": 9},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 409)
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.title, "Private manuscript")
+
+
+class NotesTests(TestCase):
+    def setUp(self):
+        user_model = get_user_model()
+        self.user = user_model.objects.create_user(username="note-author", password="test-password-123")
+        self.book = Book.objects.create(owner=self.user, title="Notes book")
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def test_note_can_be_standalone_or_linked_to_chapter(self):
+        standalone = self.client.post("/api/notes/", {"title": "Idea", "body": "A loose idea"}, format="json")
+        self.assertEqual(standalone.status_code, 201)
+        chapter = Chapter.objects.create(book=self.book, title="One")
+        linked = self.client.post("/api/notes/", {"chapter": str(chapter.id), "title": "Detail"}, format="json")
+        self.assertEqual(linked.status_code, 201)
+        self.assertEqual(linked.data["book"], str(self.book.id))
