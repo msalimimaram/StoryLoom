@@ -146,16 +146,16 @@ class AssetSerializer(serializers.ModelSerializer):
         header = uploaded.read(16)
         uploaded.seek(0)
         signatures = {
-            ".png": header.startswith(b"\\x89PNG\\r\\n\\x1a\\n"),
-            ".jpg": header.startswith(b"\\xff\\xd8\\xff"),
-            ".jpeg": header.startswith(b"\\xff\\xd8\\xff"),
+            ".png": header.startswith(b"\x89PNG\r\n\x1a\n"),
+            ".jpg": header.startswith(b"\xff\xd8\xff"),
+            ".jpeg": header.startswith(b"\xff\xd8\xff"),
             ".webp": len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP",
             ".gif": header.startswith((b"GIF87a", b"GIF89a")),
             ".wav": len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WAVE",
             ".ogg": header.startswith(b"OggS"),
             ".m4a": len(header) >= 8 and header[4:8] == b"ftyp",
             ".mp4": len(header) >= 8 and header[4:8] == b"ftyp",
-            ".webm": header.startswith(b"\\x1a\\x45\\xdf\\xa3"),
+            ".webm": header.startswith(b"\x1a\x45\xdf\xa3"),
             ".pdf": header.startswith(b"%PDF-"),
         }
         if extension in signatures and not signatures[extension]:
