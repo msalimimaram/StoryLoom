@@ -130,6 +130,8 @@ export default function HomePage() {
       return;
     }
     setSelectedChapter(null);
+    setPublication(null);
+    setPublicationMessage("");
     Promise.all([
       fetch("/api/chapters", { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
       fetch("/api/workflow-stages", { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
