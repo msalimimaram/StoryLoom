@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import ChapterEditor, { EditableChapter } from "./ChapterEditor";
 
 type Book = {
   id: string;
@@ -11,7 +12,7 @@ type Book = {
   revision_number: number;
   updated_at: string;
 };
-type Chapter = { id: string; book: string; title: string; position: number };
+type Chapter = EditableChapter & { summary?: string };
 type Stage = { id: string; book: string; key: string; title: string; position: number; status: string; notes: string };
 type User = { id: number; username: string; email: string };
 
@@ -25,7 +26,7 @@ const copy = {
     newChapter: "Add a chapter", chapterTitle: "Chapter title", workflow: "Writing journey",
     private: "Private workspace", noBooks: "Your library is waiting for its first story.",
     chooseBook: "Choose a book to open your workspace.", loading: "Loading your studio…",
-    back: "Back to library", error: "Something went wrong. Please try again.",
+    back: "Back to library", backToChapters: "Back to chapters", error: "Something went wrong. Please try again.",
     noChapters: "No chapters yet. Start anywhere.", revision: "Revision",
   },
   fa: {
@@ -37,7 +38,7 @@ const copy = {
     newChapter: "افزودن فصل", chapterTitle: "عنوان فصل", workflow: "مسیر نویسندگی",
     private: "فضای خصوصی", noBooks: "کتابخانه شما منتظر اولین داستان است.",
     chooseBook: "برای ورود به فضای کار، یک کتاب انتخاب کنید.", loading: "در حال آماده‌سازی استودیو…",
-    back: "بازگشت به کتابخانه", error: "مشکلی رخ داد. دوباره تلاش کنید.",
+    back: "بازگشت به کتابخانه", backToChapters: "بازگشت به فصل‌ها", error: "مشکلی رخ داد. دوباره تلاش کنید.",
     noChapters: "هنوز فصلی وجود ندارد. از هر نقطه‌ای شروع کنید.", revision: "نسخه",
   },
 };
@@ -49,6 +50,7 @@ export default function HomePage() {
   const [books, setBooks] = useState<Book[]>([]);
   const [selected, setSelected] = useState<Book | null>(null);
   const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [selectedChapter, setSelectedChapter] = useState<Chapter | null>(null);
   const [stages, setStages] = useState<Stage[]>([]);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [busy, setBusy] = useState(false);
@@ -76,8 +78,10 @@ export default function HomePage() {
     if (!selected) {
       setChapters([]);
       setStages([]);
+      setSelectedChapter(null);
       return;
     }
+    setSelectedChapter(null);
     Promise.all([
       fetch("/api/chapters", { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
       fetch("/api/workflow-stages", { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
@@ -88,6 +92,11 @@ export default function HomePage() {
   }, [selected, t.error]);
 
   const completedStages = useMemo(() => stages.filter((stage) => stage.status === "completed").length, [stages]);
+
+  const handleChapterSaved = useCallback((updated: EditableChapter) => {
+    setSelectedChapter(updated);
+    setChapters((previous) => previous.map((item) => item.id === updated.id ? { ...item, ...updated } : item));
+  }, []);
 
   async function handleAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -151,6 +160,7 @@ export default function HomePage() {
       if (!response.ok) throw new Error(await response.text());
       const chapter = await response.json() as Chapter;
       setChapters((previous) => [...previous, chapter]);
+      setSelectedChapter(chapter);
       setChapterTitle("");
     } catch (reason) { setError(reason instanceof Error ? reason.message : t.error); }
     finally { setBusy(false); }
@@ -168,7 +178,7 @@ export default function HomePage() {
 
   async function signOut() {
     await fetch("/api/auth/logout", { method: "POST" });
-    setUser(null); setBooks([]); setSelected(null);
+    setUser(null); setBooks([]); setSelected(null); setSelectedChapter(null);
   }
 
   return (
@@ -213,7 +223,7 @@ export default function HomePage() {
               <button className="solid-button" disabled={busy || !bookTitle.trim()}>{t.newBook} <span>+</span></button>
             </form>
             <div className="book-list">
-              {books.map((book) => <button key={book.id} className={selected?.id === book.id ? "book-item active" : "book-item"} onClick={() => setSelected(book)}>
+              {books.map((book) => <button key={book.id} className={selected?.id === book.id ? "book-item active" : "book-item"} onClick={() => {setSelected(book);setSelectedChapter(null);}}>
                 <span className="book-item-icon">▤</span><span className="book-item-copy"><strong>{book.title}</strong><small>{t.revision} {book.revision_number}</small></span><span className="book-item-arrow">↗</span>
               </button>)}
               {books.length === 0 && <p className="empty-copy">{t.noBooks}</p>}
@@ -222,33 +232,41 @@ export default function HomePage() {
           <section className="book-workspace">
             {selected ? <>
               <div className="workspace-heading">
-                <button className="back-link" onClick={() => setSelected(null)}>← {t.back}</button>
+                <button className="back-link" onClick={() => selectedChapter ? setSelectedChapter(null) : setSelected(null)}>
+                  ← {selectedChapter ? t.backToChapters : t.back}
+                </button>
                 <span className="panel-kicker">{selected.language.toUpperCase()} · {selected.status.toUpperCase()}</span>
-                <h2>{selected.title}</h2>
-                <p>{t.revision} {selected.revision_number} · {new Date(selected.updated_at).toLocaleDateString(locale === "fa" ? "fa-IR" : "en-US")}</p>
+                <h2>{selectedChapter ? selectedChapter.title : selected.title}</h2>
+                <p>{t.revision} {selectedChapter?.revision_number ?? selected.revision_number} · {new Date(selected.updated_at).toLocaleDateString(locale === "fa" ? "fa-IR" : "en-US")}</p>
               </div>
-              <div className="workspace-grid">
-                <section className="workspace-card">
-                  <div className="card-heading"><h3>{t.chapters}</h3><span>{chapters.length.toString().padStart(2, "0")}</span></div>
-                  <div className="chapter-list">
-                    {chapters.map((chapter, index) => <div className="chapter-item" key={chapter.id}><span>{String(index + 1).padStart(2, "0")}</span><strong>{chapter.title}</strong><span>↗</span></div>)}
-                    {chapters.length === 0 && <p className="empty-copy">{t.noChapters}</p>}
-                  </div>
-                  <form className="inline-create" onSubmit={createChapter}>
-                    <input value={chapterTitle} onChange={(e) => setChapterTitle(e.target.value)} placeholder={t.chapterTitle} aria-label={t.chapterTitle}/>
-                    <button disabled={busy || !chapterTitle.trim()} aria-label={t.newChapter}>+</button>
-                  </form>
-                </section>
-                <section className="workspace-card journey-card">
-                  <div className="card-heading"><h3>{t.workflow}</h3><span>{completedStages}/{stages.length}</span></div>
-                  <div className="progress-track"><span style={{width: stages.length ? `${completedStages / stages.length * 100}%` : "0%"}}/></div>
-                  <div className="stage-list">
-                    {stages.map((stage) => <button key={stage.id} className="stage-item" onClick={() => updateStage(stage)}>
-                      <span className={stage.status === "completed" ? "stage-check checked" : "stage-check"}>{stage.status === "completed" ? "✓" : ""}</span><span>{stage.title}</span>
-                    </button>)}
-                  </div>
-                </section>
-              </div>
+              {selectedChapter ? (
+                <ChapterEditor key={selectedChapter.id} chapter={selectedChapter} locale={locale} onSaved={handleChapterSaved}/>
+              ) : (
+                <div className="workspace-grid">
+                  <section className="workspace-card">
+                    <div className="card-heading"><h3>{t.chapters}</h3><span>{chapters.length.toString().padStart(2, "0")}</span></div>
+                    <div className="chapter-list">
+                      {chapters.map((chapter, index) => <button className="chapter-item chapter-button" key={chapter.id} onClick={() => setSelectedChapter(chapter)}>
+                        <span>{String(index + 1).padStart(2, "0")}</span><strong>{chapter.title}</strong><span>↗</span>
+                      </button>)}
+                      {chapters.length === 0 && <p className="empty-copy">{t.noChapters}</p>}
+                    </div>
+                    <form className="inline-create" onSubmit={createChapter}>
+                      <input value={chapterTitle} onChange={(e) => setChapterTitle(e.target.value)} placeholder={t.chapterTitle} aria-label={t.chapterTitle}/>
+                      <button disabled={busy || !chapterTitle.trim()} aria-label={t.newChapter}>+</button>
+                    </form>
+                  </section>
+                  <section className="workspace-card journey-card">
+                    <div className="card-heading"><h3>{t.workflow}</h3><span>{completedStages}/{stages.length}</span></div>
+                    <div className="progress-track"><span style={{width: stages.length ? `${completedStages / stages.length * 100}%` : "0%"}}/></div>
+                    <div className="stage-list">
+                      {stages.map((stage) => <button key={stage.id} className="stage-item" onClick={() => updateStage(stage)}>
+                        <span className={stage.status === "completed" ? "stage-check checked" : "stage-check"}>{stage.status === "completed" ? "✓" : ""}</span><span>{stage.title}</span>
+                      </button>)}
+                    </div>
+                  </section>
+                </div>
+              )}
             </> : <div className="empty-workspace"><span className="empty-symbol">✳</span><h2>{t.chooseBook}</h2><p>{t.intro}</p></div>}
             {error && <p className="error-message workspace-error">{error}</p>}
           </section>
