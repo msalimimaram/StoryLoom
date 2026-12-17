@@ -375,6 +375,14 @@ class BookViewSet(viewsets.ModelViewSet):
         )
         return Response(AIReportSerializer(report).data, status=status.HTTP_201_CREATED)
 
+    @action(detail=True, methods=["get"], url_path="publication")
+    def publication_details(self, request, pk=None):
+        book = self.get_object()
+        publication = getattr(book, "publication", None)
+        if publication is None:
+            return Response(None)
+        return Response(PublicationSerializer(publication).data)
+
     @action(detail=True, methods=["post"], url_path="publish")
     def publish_book(self, request, pk=None):
         book = self.get_object()
