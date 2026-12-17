@@ -193,6 +193,23 @@ class BookPrivacyTests(TestCase):
         self.assertEqual(stale.status_code, 409)
         self.assertEqual(ChapterRevision.objects.filter(chapter_id=chapter_id).count(), 2)
 
+    def test_chapter_integrity_endpoint_verifies_revision_chain(self):
+        self.client.force_authenticate(user=self.owner)
+        created = self.client.post("/api/chapters/", {
+            "book": str(self.book.id), "title": "Integrity chapter", "position": 0,
+        }, format="json")
+        chapter_id = created.data["id"]
+        self.client.patch(f"/api/chapters/{chapter_id}/", {
+            "document": {"schemaVersion": 1, "direction": "auto", "blocks": [
+                {"id": "p1", "type": "paragraph", "text": "first version"},
+            ]},
+            "expected_revision": 0,
+        }, format="json")
+        response = self.client.get(f"/api/chapters/{chapter_id}/integrity/")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["valid"])
+        self.assertEqual(response.data["revisions_checked"], 2)
+
     def test_chapter_revision_restore_creates_new_revision(self):
         self.client.force_authenticate(user=self.owner)
         chapter = Chapter.objects.create(book=self.book, title="Restore chapter")
