@@ -27,7 +27,7 @@ class Book(models.Model):
 
     class Meta:
         ordering = ["-updated_at"]
-        indexes = [models.Index(fields=["owner", "-updated_at"])]
+        indexes = [models.Index(fields=["owner", "-updated_at"], name="core_book_owner_updated_idx")]
 
     def __str__(self):
         return self.title
