@@ -41,6 +41,15 @@ type AIReport = {
   };
 };
 
+type ChapterComment = {
+  id: string;
+  parent: string | null;
+  body: string;
+  status: "open" | "resolved";
+  author_username: string;
+  created_at: string;
+};
+
 type ChapterRevision = {
   id: string;
   number: number;
@@ -54,6 +63,8 @@ type Props = {
   locale: "en" | "fa";
   userId: number;
   aiEnabled: boolean;
+  canComment: boolean;
+  canResolve: boolean;
   onSaved: (chapter: EditableChapter) => void;
 };
 
@@ -71,6 +82,7 @@ const labels = {
     ai: "StoryLoom Intelligence", aiInstruction: "What should StoryLoom review or improve?", suggest: "Suggest improvements",
     analyze: "Analyze chapter", accept: "Accept proposal", reject: "Reject",
     compare: "Compare latest reports", changedSections: "Changed report sections",
+    comments: "Discussion", addComment: "Add comment", reply: "Reply", resolve: "Resolve", resolved: "Resolved",
     conflict: "A newer server version exists. Your local draft is preserved; reload and compare before continuing.",
     staleDraft: "A local draft from an older server revision was found and preserved separately. It was not applied automatically.",
     revision: "Revision",
@@ -88,6 +100,7 @@ const labels = {
     ai: "هوش داستان‌لوم", aiInstruction: "از StoryLoom بخواه چه چیزی را بررسی یا بهتر کند", suggest: "پیشنهاد بهبود",
     analyze: "تحلیل فصل", accept: "پذیرش پیشنهاد", reject: "رد پیشنهاد",
     compare: "مقایسه دو گزارش اخیر", changedSections: "بخش‌های تغییرکرده گزارش",
+    comments: "گفت‌وگو", addComment: "ثبت دیدگاه", reply: "پاسخ", resolve: "بستن دیدگاه", resolved: "بسته‌شده",
     conflict: "نسخه جدیدتری روی سرور وجود دارد. پیش‌نویس محلی حفظ شده است؛ پیش از ادامه، نسخه‌ها را مقایسه کنید.",
     staleDraft: "پیش‌نویس محلی مربوط به نسخه قدیمی‌تری پیدا شد و جداگانه حفظ شده است؛ به‌صورت خودکار اعمال نشد.",
     revision: "نسخه",
@@ -99,7 +112,7 @@ const blockTypes: RichBlockType[] = [
   "table", "chart", "formula", "audio", "video",
 ];
 
-export default function ChapterEditor({ chapter, locale, userId, aiEnabled, onSaved }: Props) {
+export default function ChapterEditor({ chapter, locale, userId, aiEnabled, canComment, canResolve, onSaved }: Props) {
   const t = labels[locale];
   const [blocks, setBlocks] = useState<RichBlock[]>(chapter.document?.blocks ?? []);
   const [revision, setRevision] = useState(chapter.revision_number);
@@ -119,6 +132,9 @@ export default function ChapterEditor({ chapter, locale, userId, aiEnabled, onSa
   const [analysis, setAnalysis] = useState<AIReport | null>(null);
   const [reports, setReports] = useState<AIReport[]>([]);
   const [comparison, setComparison] = useState<string[]>([]);
+  const [comments, setComments] = useState<ChapterComment[]>([]);
+  const [commentDraft, setCommentDraft] = useState("");
+  const [replyTo, setReplyTo] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const blocksRef = useRef(blocks);
   const saveRef = useRef<() => Promise<void>>(async () => undefined);
@@ -157,6 +173,13 @@ export default function ChapterEditor({ chapter, locale, userId, aiEnabled, onSa
       savedAt: new Date().toISOString(),
     }));
   }, [blocks, dirty, draftKey, revision]);
+
+  useEffect(() => {
+    fetch("/api/comments", { cache: "no-store" })
+      .then((response) => response.ok ? response.json() : [])
+      .then((items: ChapterComment[]) => setComments(items.filter((item: ChapterComment & { chapter?: string }) => item.chapter === chapter.id)))
+      .catch(() => undefined);
+  }, [chapter.id]);
 
   useEffect(() => {
     if (!aiEnabled) {
@@ -316,6 +339,39 @@ export default function ChapterEditor({ chapter, locale, userId, aiEnabled, onSa
     } finally {
       setAiBusy(false);
     }
+  }
+
+  async function submitComment(parentId: string | null = null) {
+    if (!commentDraft.trim()) return;
+    try {
+      const response = await fetch("/api/comments", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          book: chapter.book,
+          chapter: chapter.id,
+          parent: parentId,
+          body: commentDraft.trim(),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || t.conflict);
+      setComments((previous) => [...previous, result as ChapterComment]);
+      setCommentDraft("");
+      setReplyTo(null);
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : t.conflict);
+    }
+  }
+
+  async function resolveComment(commentId: string) {
+    const response = await fetch(`/api/comments/${commentId}/resolve`, { method: "POST" });
+    if (!response.ok) {
+      setMessage(t.conflict);
+      return;
+    }
+    const updated = await response.json() as ChapterComment;
+    setComments((previous) => previous.map((item) => item.id === updated.id ? updated : item));
   }
 
   async function loadHistory() {
@@ -550,6 +606,29 @@ export default function ChapterEditor({ chapter, locale, userId, aiEnabled, onSa
           </article>
         ))}
       </div>
+      <section className="comments-panel">
+        <div className="card-heading"><h3>{t.comments}</h3><span>{comments.length.toString().padStart(2, "0")}</span></div>
+        {canComment && <div className="comment-composer">
+          <textarea value={commentDraft} onChange={(event) => setCommentDraft(event.target.value)} placeholder={t.addComment} rows={2}/>
+          <button className="solid-button" onClick={() => void submitComment(replyTo)} disabled={!commentDraft.trim()}>{replyTo ? t.reply : t.addComment}</button>
+          {replyTo && <button className="history-button" onClick={() => setReplyTo(null)}>{t.close}</button>}
+        </div>}
+        <div className="comment-list">
+          {comments.filter((item) => !item.parent).map((comment) => (
+            <article className={comment.status === "resolved" ? "comment-item resolved" : "comment-item"} key={comment.id}>
+              <div className="comment-meta"><strong>{comment.author_username}</strong><time>{new Date(comment.created_at).toLocaleString(locale === "fa" ? "fa-IR" : "en-US")}</time><span>{comment.status === "resolved" ? t.resolved : ""}</span></div>
+              <p>{comment.body}</p>
+              <div className="comment-actions">
+                {canComment && <button onClick={() => setReplyTo(comment.id)}>{t.reply}</button>}
+                {canResolve && comment.status === "open" && <button onClick={() => void resolveComment(comment.id)}>{t.resolve}</button>}
+              </div>
+              {comments.filter((item) => item.parent === comment.id).map((reply) => (
+                <div className="comment-reply" key={reply.id}><strong>{reply.author_username}</strong><p>{reply.body}</p></div>
+              ))}
+            </article>
+          ))}
+        </div>
+      </section>
       <p className="editor-footnote">{locale === "fa" ? "پیش‌نویس محلی بلافاصله نگهداری و همگام‌سازی سرور هر ۶۰ ثانیه، در صورت وجود تغییر، انجام می‌شود." : "A browser-local recovery draft is kept immediately. Server sync runs every 60 seconds when changes are pending."}</p>
     </section>
   );
