@@ -5,7 +5,7 @@ from pathlib import Path
 from django.contrib.auth import get_user_model, password_validation
 from rest_framework import serializers
 
-from .models import AIProposal, AIReport, Asset, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Note, WorkflowStage
+from .models import AIProposal, AIReport, Asset, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Comment, Note, WorkflowStage
 
 User = get_user_model()
 
@@ -120,6 +120,32 @@ class NoteSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"chapter": "The selected chapter does not belong to this book."})
         if chapter and not book:
             attrs["book"] = chapter.book
+        return attrs
+
+
+class CommentSerializer(serializers.ModelSerializer):
+    author_username = serializers.CharField(source="author.username", read_only=True)
+
+    class Meta:
+        model = Comment
+        fields = ["id", "book", "chapter", "parent", "block_id", "author_username", "body", "status", "created_at", "updated_at"]
+        read_only_fields = ["id", "author_username", "status", "created_at", "updated_at"]
+
+    def validate(self, attrs):
+        book = attrs.get("book", getattr(self.instance, "book", None))
+        chapter = attrs.get("chapter", getattr(self.instance, "chapter", None))
+        parent = attrs.get("parent", getattr(self.instance, "parent", None))
+        if chapter and book and chapter.book_id != book.id:
+            raise serializers.ValidationError({"chapter": "The selected chapter does not belong to this book."})
+        if chapter and not book:
+            attrs["book"] = chapter.book
+            book = chapter.book
+        if parent and book and parent.book_id != book.id:
+            raise serializers.ValidationError({"parent": "A reply must belong to the same book."})
+        if parent and chapter and parent.chapter_id != chapter.id:
+            raise serializers.ValidationError({"parent": "A reply must belong to the same chapter."})
+        if parent and not chapter:
+            attrs["chapter"] = parent.chapter
         return attrs
 
 
