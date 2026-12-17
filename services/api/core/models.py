@@ -4,6 +4,10 @@ from django.conf import settings
 from django.db import models
 
 
+def empty_document():
+    return {"schemaVersion": 1, "direction": "auto", "blocks": []}
+
+
 class Book(models.Model):
     class Status(models.TextChoices):
         PRIVATE = "private", "Private"
@@ -16,7 +20,7 @@ class Book(models.Model):
     description = models.TextField(blank=True)
     language = models.CharField(max_length=12, default="en")
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.PRIVATE)
-    document = models.JSONField(default=dict)
+    document = models.JSONField(default=empty_document)
     revision_number = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -52,7 +56,7 @@ class Chapter(models.Model):
     title = models.CharField(max_length=240, default="Untitled chapter")
     summary = models.TextField(blank=True)
     position = models.PositiveIntegerField(default=0)
-    document = models.JSONField(default=lambda: {"schemaVersion": 1, "direction": "auto", "blocks": []})
+    document = models.JSONField(default=empty_document)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
