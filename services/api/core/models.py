@@ -1,4 +1,5 @@
 import uuid
+from pathlib import Path
 
 from django.conf import settings
 from django.db import models
@@ -143,6 +144,36 @@ class ChapterRevision(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError("Chapter revisions are immutable.")
+
+
+def asset_upload_path(instance, filename):
+    extension = Path(filename).suffix.lower()[:16]
+    return f"assets/{instance.owner_id}/{uuid.uuid4().hex}{extension}"
+
+
+class Asset(models.Model):
+    class Kind(models.TextChoices):
+        IMAGE = "image", "Image"
+        AUDIO = "audio", "Audio"
+        VIDEO = "video", "Video"
+        DOCUMENT = "document", "Document"
+        OTHER = "other", "Other"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="storyloom_assets")
+    book = models.ForeignKey(Book, on_delete=models.CASCADE, null=True, blank=True, related_name="assets")
+    chapter = models.ForeignKey(Chapter, on_delete=models.SET_NULL, null=True, blank=True, related_name="assets")
+    kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.OTHER)
+    file = models.FileField(upload_to=asset_upload_path)
+    original_filename = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=120)
+    file_size = models.PositiveBigIntegerField()
+    checksum = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["owner", "-created_at"], name="core_asset_owner_created_idx")]
 
 
 class AuditEvent(models.Model):
