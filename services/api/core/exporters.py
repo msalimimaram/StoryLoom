@@ -15,7 +15,7 @@ from docx.oxml import OxmlElement
 from docx.shared import Inches
 from PIL import Image as PILImage, ImageOps
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_LEFT
+from reportlab.lib.enums import TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
