@@ -259,3 +259,116 @@ class AssetAccessTests(TestCase):
             "file": upload,
         }, format="multipart")
         self.assertEqual(response.status_code, 400)
+
+
+
+class AIWorkflowTests(TestCase):
+    def setUp(self):
+        user_model = get_user_model()
+        self.owner = user_model.objects.create_user(username="ai-author", email="ai-author@example.test", password="test-password-123")
+        self.book = Book.objects.create(
+            owner=self.owner,
+            title="AI manuscript",
+            ai_processing_policy=Book.AIProcessingPolicy.TRUSTED_SERVER,
+        )
+        self.chapter = Chapter.objects.create(
+            book=self.book,
+            title="First chapter",
+            document={"schemaVersion": 1, "direction": "auto", "blocks": [
+                {"id": "p1", "type": "paragraph", "text": "A character enters a quiet city."},
+            ]},
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.owner)
+
+    @patch("core.views.call_ai_service")
+    def test_suggestion_is_saved_but_never_applied_automatically(self, call_ai):
+        proposed = {"schemaVersion": 1, "direction": "auto", "blocks": [
+            {"id": "p1", "type": "paragraph", "text": "A character enters a quiet city at dawn."},
+        ]}
+        call_ai.return_value = {
+            "summary": "A small sensory detail could strengthen the opening.",
+            "suggestions": [{"title": "Add atmosphere", "rationale": "Ground the scene.", "target_block_id": "p1", "proposed_text": "A character enters a quiet city at dawn."}],
+            "proposed_document": proposed,
+        }
+        original = self.chapter.document.copy()
+        response = self.client.post(f"/api/books/{self.book.id}/ai/suggest/", {
+            "chapter_id": str(self.chapter.id),
+            "instruction": "Suggest a more atmospheric opening.",
+        }, format="json")
+        self.assertEqual(response.status_code, 201)
+        self.chapter.refresh_from_db()
+        self.assertEqual(self.chapter.document, original)
+        self.assertEqual(response.data["status"], "pending")
+        self.assertEqual(response.data["source_revision"], 0)
+
+    @patch("core.views.call_ai_service")
+    def test_user_approval_applies_proposal_as_a_new_chapter_revision(self, call_ai):
+        proposed = {"schemaVersion": 1, "direction": "auto", "blocks": [
+            {"id": "p1", "type": "paragraph", "text": "A character enters a quiet city at dawn."},
+        ]}
+        call_ai.return_value = {
+            "summary": "Improved atmosphere.",
+            "suggestions": [{"title": "Add atmosphere", "rationale": "A dawn detail grounds the scene.", "target_block_id": "p1", "proposed_text": "A character enters a quiet city at dawn."}],
+            "proposed_document": proposed,
+        }
+        response = self.client.post(f"/api/books/{self.book.id}/ai/suggest/", {
+            "chapter_id": str(self.chapter.id), "instruction": "Improve the opening atmosphere.",
+        }, format="json")
+        proposal_id = response.data["id"]
+        self.chapter.refresh_from_db()
+        self.assertEqual(self.chapter.revision_number, 0)
+        accepted = self.client.post(f"/api/books/{self.book.id}/ai/proposals/{proposal_id}/accept/", {}, format="json")
+        self.assertEqual(accepted.status_code, 200)
+        self.chapter.refresh_from_db()
+        self.assertEqual(self.chapter.revision_number, 1)
+        self.assertEqual(self.chapter.document, proposed)
+        self.assertEqual(self.chapter.revisions.count(), 1)
+        self.assertEqual(self.book.ai_proposals.get(pk=proposal_id).status, "accepted")
+
+    @patch("core.views.call_ai_service")
+    def test_stale_ai_proposal_cannot_overwrite_newer_chapter(self, call_ai):
+        proposed = {"schemaVersion": 1, "direction": "auto", "blocks": [
+            {"id": "p1", "type": "paragraph", "text": "AI rewrite"},
+        ]}
+        call_ai.return_value = {"summary": "Suggestion", "suggestions": [], "proposed_document": proposed}
+        response = self.client.post(f"/api/books/{self.book.id}/ai/suggest/", {
+            "chapter_id": str(self.chapter.id), "instruction": "Improve this paragraph.",
+        }, format="json")
+        proposal_id = response.data["id"]
+        self.chapter.document = {"schemaVersion": 1, "direction": "auto", "blocks": [
+            {"id": "p1", "type": "paragraph", "text": "Author's newer version"},
+        ]}
+        self.chapter.revision_number = 1
+        self.chapter.save()
+        accepted = self.client.post(f"/api/books/{self.book.id}/ai/proposals/{proposal_id}/accept/", {}, format="json")
+        self.assertEqual(accepted.status_code, 409)
+        self.chapter.refresh_from_db()
+        self.assertEqual(self.chapter.document["blocks"][0]["text"], "Author's newer version")
+
+    @patch("core.views.call_ai_service")
+    def test_analysis_reports_are_persisted_and_comparable(self, call_ai):
+        call_ai.side_effect = [
+            {"scope": "chapter", "summary": "Initial report", "strengths": ["Voice"], "issues": [], "continuity_flags": [], "suggestions": ["Clarify setting"], "confidence": 0.8},
+            {"scope": "chapter", "summary": "Updated report", "strengths": ["Voice", "Pacing"], "issues": [], "continuity_flags": [], "suggestions": [], "confidence": 0.9},
+        ]
+        payload = {"scope": "chapter", "chapter_id": str(self.chapter.id)}
+        first = self.client.post(f"/api/books/{self.book.id}/ai/analyze/", payload, format="json")
+        second = self.client.post(f"/api/books/{self.book.id}/ai/analyze/", payload, format="json")
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 201)
+        compared = self.client.get(
+            f"/api/books/{self.book.id}/ai/reports/compare/",
+            {"first": first.data["id"], "second": second.data["id"]},
+        )
+        self.assertEqual(compared.status_code, 200)
+        self.assertIn("summary", compared.data["changed_sections"])
+        self.assertIn("strengths", compared.data["changed_sections"])
+
+    def test_server_ai_requires_explicit_book_consent(self):
+        self.book.ai_processing_policy = Book.AIProcessingPolicy.DEVICE_ONLY
+        self.book.save()
+        response = self.client.post(f"/api/books/{self.book.id}/ai/suggest/", {
+            "chapter_id": str(self.chapter.id), "instruction": "Improve this paragraph.",
+        }, format="json")
+        self.assertEqual(response.status_code, 403)
