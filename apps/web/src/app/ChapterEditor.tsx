@@ -43,6 +43,7 @@ type AIReport = {
 
 type ChapterComment = {
   id: string;
+  chapter: string | null;
   parent: string | null;
   body: string;
   status: "open" | "resolved";
@@ -83,6 +84,7 @@ const labels = {
     analyze: "Analyze chapter", accept: "Accept proposal", reject: "Reject",
     compare: "Compare latest reports", changedSections: "Changed report sections",
     comments: "Discussion", addComment: "Add comment", reply: "Reply", resolve: "Resolve", resolved: "Resolved",
+    saveBeforeAI: "Save your latest edits before requesting AI analysis.",
     conflict: "A newer server version exists. Your local draft is preserved; reload and compare before continuing.",
     staleDraft: "A local draft from an older server revision was found and preserved separately. It was not applied automatically.",
     revision: "Revision",
@@ -101,6 +103,7 @@ const labels = {
     analyze: "تحلیل فصل", accept: "پذیرش پیشنهاد", reject: "رد پیشنهاد",
     compare: "مقایسه دو گزارش اخیر", changedSections: "بخش‌های تغییرکرده گزارش",
     comments: "گفت‌وگو", addComment: "ثبت دیدگاه", reply: "پاسخ", resolve: "بستن دیدگاه", resolved: "بسته‌شده",
+    saveBeforeAI: "پیش از درخواست تحلیل هوش مصنوعی، آخرین تغییرات را ذخیره کنید.",
     conflict: "نسخه جدیدتری روی سرور وجود دارد. پیش‌نویس محلی حفظ شده است؛ پیش از ادامه، نسخه‌ها را مقایسه کنید.",
     staleDraft: "پیش‌نویس محلی مربوط به نسخه قدیمی‌تری پیدا شد و جداگانه حفظ شده است؛ به‌صورت خودکار اعمال نشد.",
     revision: "نسخه",
@@ -177,7 +180,7 @@ export default function ChapterEditor({ chapter, locale, userId, aiEnabled, canC
   useEffect(() => {
     fetch("/api/comments", { cache: "no-store" })
       .then((response) => response.ok ? response.json() : [])
-      .then((items: ChapterComment[]) => setComments(items.filter((item: ChapterComment & { chapter?: string }) => item.chapter === chapter.id)))
+      .then((items: ChapterComment[]) => setComments(items.filter((item) => item.chapter === chapter.id)))
       .catch(() => undefined);
   }, [chapter.id]);
 
@@ -262,6 +265,10 @@ export default function ChapterEditor({ chapter, locale, userId, aiEnabled, canC
   }
 
   async function requestSuggestion() {
+    if (dirty) {
+      setMessage(t.saveBeforeAI);
+      return;
+    }
     if (!aiInstruction.trim()) return;
     setAiBusy(true);
     setMessage("");
@@ -282,6 +289,10 @@ export default function ChapterEditor({ chapter, locale, userId, aiEnabled, canC
   }
 
   async function analyzeChapter() {
+    if (dirty) {
+      setMessage(t.saveBeforeAI);
+      return;
+    }
     setAiBusy(true);
     setMessage("");
     try {
@@ -494,18 +505,18 @@ export default function ChapterEditor({ chapter, locale, userId, aiEnabled, canC
             <div className="history-row" key={item.id}>
               <div><strong>#{item.number}</strong><span>{t.by} {item.author_username}</span>{item.is_snapshot && <small>{t.snapshot}</small>}</div>
               <time>{new Date(item.created_at).toLocaleString(locale === "fa" ? "fa-IR" : "en-US")}</time>
-              <button onClick={() => void restoreRevision(item)} disabled={saving || item.number === revision}>{t.restore}</button>
+              <button onClick={() => void restoreRevision(item)} disabled={saving || dirty || item.number === revision}>{t.restore}</button>
             </div>
           ))}
         </div>
       )}
       {aiEnabled && (
         <section className="ai-assistant-panel">
-          <div className="card-heading"><h3>{t.ai}</h3><span>LOCAL MODEL</span></div>
+          <div className="card-heading"><h3>{t.ai}</h3><span>SELF-HOSTED MODEL</span></div>
           <textarea value={aiInstruction} onChange={(event) => setAiInstruction(event.target.value)} placeholder={t.aiInstruction} rows={2}/>
           <div className="ai-actions">
-            <button className="solid-button" onClick={() => void requestSuggestion()} disabled={aiBusy || aiInstruction.trim().length < 3}>{aiBusy ? "…" : t.suggest}</button>
-            <button className="history-button" onClick={() => void analyzeChapter()} disabled={aiBusy}>{t.analyze}</button>
+            <button className="solid-button" onClick={() => void requestSuggestion()} disabled={aiBusy || dirty || aiInstruction.trim().length < 3}>{aiBusy ? "…" : t.suggest}</button>
+            <button className="history-button" onClick={() => void analyzeChapter()} disabled={aiBusy || dirty}>{t.analyze}</button>
           </div>
           {proposal && <div className="ai-result">
             <strong>{proposal.result.summary}</strong>
