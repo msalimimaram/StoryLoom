@@ -392,7 +392,7 @@ class BookViewSet(viewsets.ModelViewSet):
         if not isinstance(raw_slug, str):
             raise ValidationError({"slug": "Slug must be text."})
         slug = slugify(raw_slug)
-        if not slug or slug != raw_slug or len(slug) > 180:
+        if not slug or len(slug) > 180:
             raise ValidationError({"slug": "Provide a URL-safe slug of at most 180 characters."})
         if Publication.objects.filter(slug=slug).exclude(book=book).exists():
             raise ValidationError({"slug": "This publication address is already in use."})
