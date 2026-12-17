@@ -109,7 +109,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddIndex(
             model_name="book",
-            index=models.Index(fields=["owner", "-updated_at"], name="core_book_owner_id_7e3a8b_idx"),
+            index=models.Index(fields=["owner", "-updated_at"], name="core_book_owner_updated_idx"),
         ),
         migrations.AddConstraint(
             model_name="bookmembership",
