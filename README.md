@@ -15,15 +15,19 @@ StoryLoom is designed as a complete environment for planning, authoring, reviewi
 
 ## Repository layout
 
-- `apps/web`: Next.js + TypeScript web application.
+- `apps/web`: Next.js + TypeScript web application and same-origin API gateway.
 - `apps/flutter`: Flutter client for mobile and desktop targets.
 - `services/api`: Django REST API and domain services.
-- `docs`: product requirements, architecture, and decision records.
+- `docs`: product requirements, architecture, API contracts, and decision records.
 - `infra`: local development and deployment configuration.
 
 ## Quick start
 
-Requirements: Docker Engine with Compose plugin.
+Requirements: Docker Engine with Docker Compose plugin.
+
+1. Copy `.env.example` to `.env`.
+2. Keep the example credentials only for local development. Set strong secrets before any shared environment.
+3. Start the stack:
 
 ```bash
 docker compose up --build
@@ -32,12 +36,23 @@ docker compose up --build
 - Web: http://localhost:3000
 - API health: http://localhost:8000/api/health/
 
-The initial compose stack is a development foundation. Configure production secrets, object storage, TLS, backups, and monitoring before any public deployment.
+The local stack runs PostgreSQL, Django, and Next.js. The web client uses a same-origin Next.js API gateway; JWTs are stored in HttpOnly cookies and are not exposed to browser JavaScript.
 
-## Development status
+## Current implementation
 
-The repository is being established in phases. See [Product Requirements](docs/PRD.md), [Architecture](docs/ARCHITECTURE.md), and [Decision Log](docs/DECISIONS.md) for the agreed scope and constraints.
+Implemented foundations:
+- Account registration, JWT sign-in/refresh/blacklisting, and current-user endpoint.
+- Private-by-default book API with owner and collaborator-aware query boundaries.
+- Structured chapter documents and chapter access checks.
+- Standalone and book-linked personal notes.
+- Nine default writing workflow stages for each newly created book.
+- Immutable revision records, hash chaining, optimistic concurrency checks, and restore-as-a-new-revision.
+- Initial bilingual web sign-in/library/workspace shell.
 
-## License
+See [API contracts](docs/API.md), [Product Requirements](docs/PRD.md), [Architecture](docs/ARCHITECTURE.md), and [Decision Log](docs/DECISIONS.md).
+
+## Important limitations
+
+This is an actively developed foundation, not a production-ready publishing platform yet. Rich-text editing, real-time collaboration, file/media storage, export rendering, AI inference, payments, email verification, password recovery, and production deployment hardening remain future implementation work. The development Docker configuration is not suitable for public production use as-is.
 
 No license has been selected yet. Until a license is added, all rights remain with the copyright holder.
