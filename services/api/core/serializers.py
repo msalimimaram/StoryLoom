@@ -5,7 +5,7 @@ from pathlib import Path
 from django.contrib.auth import get_user_model, password_validation
 from rest_framework import serializers
 
-from .models import Asset, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Note, WorkflowStage
+from .models import AIProposal, AIReport, Asset, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Note, WorkflowStage
 
 User = get_user_model()
 
@@ -117,6 +117,24 @@ class NoteSerializer(serializers.ModelSerializer):
         if chapter and not book:
             attrs["book"] = chapter.book
         return attrs
+
+
+class AIProposalSerializer(serializers.ModelSerializer):
+    author_username = serializers.CharField(source="author.username", read_only=True)
+
+    class Meta:
+        model = AIProposal
+        fields = ["id", "book", "chapter", "author_username", "source_revision", "result", "model_name", "status", "created_at", "resolved_at"]
+        read_only_fields = fields
+
+
+class AIReportSerializer(serializers.ModelSerializer):
+    author_username = serializers.CharField(source="author.username", read_only=True)
+
+    class Meta:
+        model = AIReport
+        fields = ["id", "book", "chapter", "author_username", "scope", "source_revision", "source_manifest", "report", "model_name", "created_at"]
+        read_only_fields = fields
 
 
 class AssetSerializer(serializers.ModelSerializer):
