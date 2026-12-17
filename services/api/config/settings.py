@@ -100,6 +100,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "anon": "30/hour",
         "user": "1200/hour",
+        "ai": "10/hour",
     },
 }
 SIMPLE_JWT = {
