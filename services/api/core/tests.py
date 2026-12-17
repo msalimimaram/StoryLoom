@@ -241,6 +241,10 @@ class AssetAccessTests(TestCase):
         download = self.client.get(f"/api/assets/{asset_id}/download/")
         self.assertEqual(download.status_code, 200)
         self.assertEqual(b"".join(download.streaming_content), expected_bytes)
+        partial = self.client.get(f"/api/assets/{asset_id}/download/", HTTP_RANGE="bytes=0-7")
+        self.assertEqual(partial.status_code, 206)
+        self.assertEqual(partial["Content-Range"], f"bytes 0-7/{len(expected_bytes)}")
+        self.assertEqual(b"".join(partial.streaming_content), expected_bytes[:8])
 
         self.client.force_authenticate(user=self.outsider)
         denied = self.client.get(f"/api/assets/{asset_id}/download/")
