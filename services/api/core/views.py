@@ -85,6 +85,30 @@ class BookViewSet(viewsets.ModelViewSet):
             metadata={"revision": updated.revision_number},
         )
 
+    def perform_destroy(self, instance):
+        if instance.owner_id != self.request.user.id:
+            raise PermissionDenied("Only the book owner can delete this book.")
+        instance.delete()
+
+    @action(detail=True, methods=["get", "post"], url_path="integrity")
+    def integrity(self, request, pk=None):
+        book = self.get_object()
+        previous_hash = ""
+        broken = []
+        revisions = book.revisions.order_by("number")
+        for revision in revisions:
+            canonical = json.dumps(revision.document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            expected_hash = hashlib.sha256(f"{previous_hash}:{canonical}".encode("utf-8")).hexdigest()
+            if revision.previous_hash != previous_hash or revision.content_hash != expected_hash:
+                broken.append(revision.number)
+            previous_hash = revision.content_hash
+        return Response({
+            "valid": not broken,
+            "revisions_checked": revisions.count(),
+            "broken_revisions": broken,
+            "latest_revision": book.revision_number,
+        })
+
     @action(detail=True, methods=["get", "post"], url_path="revisions")
     def revisions(self, request, pk=None):
         book = self.get_object()
@@ -253,6 +277,7 @@ class ChapterViewSet(viewsets.ModelViewSet):
             locked.revision_number += 1
             locked.save(update_fields=["document", "revision_number", "updated_at"])
             self._record_revision(locked)
+            Book.objects.filter(pk=locked.book_id).update(updated_at=locked.updated_at)
             AuditEvent.objects.create(
                 actor=request.user,
                 book=locked.book,
