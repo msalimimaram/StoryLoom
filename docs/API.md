@@ -91,6 +91,14 @@ AI suggestions are stored as pending proposals. No manuscript changes occur unti
 
 The optional local AI profile uses Ollama and open-weight models on infrastructure controlled by the operator. It does not use a commercial AI API. Model downloads and inference require local storage, RAM/VRAM, CPU/GPU, and power. Retrieval uses a local FTS index of sources explicitly marked public-domain or licensed; the index is not a training pipeline. Do not ingest copyrighted books without permission.
 
+## Book exports
+
+- `POST /books/{id}/exports/` — render an immutable export artifact from the current book/chapter revisions. Payload: `{"format":"md|docx|pdf|epub"}`.
+- `GET /books/{id}/exports/` — list previously generated artifacts and their source revision manifests.
+- `GET /books/{id}/exports/{artifact_id}/download/` — authenticated private download.
+
+Export artifacts record the book revision and each chapter revision used to render the output, plus a SHA-256 checksum. Markdown, DOCX, PDF, and EPUB renderers support text, tables, chart summaries, formulas, and available media. Images are embedded in DOCX/PDF/EPUB; audio/video are linked in EPUB and referenced by filename in DOCX/PDF. PDF uses an installed DejaVu font and Arabic shaping when available. Complex print layout and full RTL typography still require further validation.
+
 ## Discussion comments
 
 - `GET /comments/` — list comments in books the account can access.
