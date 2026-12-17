@@ -52,13 +52,18 @@ Restore payload:
 
 The previous revision is never overwritten. The new revision links to the prior hash, and an audit event records the restoration.
 
-## Chapters, notes, and workflow
+## Chapters, notes, workflow, and collaboration
 
 - `GET/POST /chapters/`, `GET/PATCH/PUT/DELETE /chapters/{id}/`
+- `GET /chapters/{id}/revisions/` — chapter revision history.
+- `POST /chapters/{id}/revisions/` — restore a chapter revision as a new revision.
 - `GET/POST /notes/`, `GET/PATCH/PUT/DELETE /notes/{id}/`
 - `GET /workflow-stages/`, `GET/PATCH/PUT /workflow-stages/{id}/`
+- `GET /books/{id}/members/` — list collaborators.
+- `POST /books/{id}/members/` — add or update an existing account's role. Payload: `{"username":"writer","role":"editor"}`.
+- `DELETE /books/{id}/members/{membership_id}/` — remove a collaborator.
 
-Chapter writes require ownership or editor membership. Readers can view but cannot edit. Notes are private to the note owner and may optionally link to an accessible book/chapter. Workflow status and notes can be updated by the book owner or an editor.
+Chapter updates require `expected_revision` and return HTTP 409 for stale writes. Chapter revisions are immutable and can be restored without rewriting history. Chapter writes require ownership or editor membership; readers can view but cannot edit. The book owner manages collaborator membership. Notes are private to the note owner and may optionally link to an accessible book/chapter. Workflow status and notes can be updated by the book owner or an editor.
 
 ## Security semantics
 
