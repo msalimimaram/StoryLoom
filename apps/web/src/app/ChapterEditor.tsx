@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import katex from "katex";
 
 export type RichBlockType =
   | "paragraph" | "heading" | "quote" | "image" | "drawing"
@@ -114,6 +115,37 @@ const blockTypes: RichBlockType[] = [
   "paragraph", "heading", "quote", "image", "drawing",
   "table", "chart", "formula", "audio", "video",
 ];
+
+function renderBlockPreview(block: RichBlock) {
+  if (block.type === "formula" && block.text.trim()) {
+    return <div className="formula-preview" dangerouslySetInnerHTML={{
+      __html: katex.renderToString(block.text, { displayMode: true, throwOnError: false, trust: false }),
+    }}/>;
+  }
+  if (block.type === "table" && block.text.trim()) {
+    const rows = block.text.split("\\n").filter((line) => line.length > 0).map((line) => line.split("\\t"));
+    if (!rows.length) return null;
+    return <div className="table-preview"><table><thead><tr>{rows[0].map((cell, index) => <th key={index}>{cell}</th>)}</tr></thead><tbody>{rows.slice(1).map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, index) => <td key={index}>{cell}</td>)}</tr>)}</tbody></table></div>;
+  }
+  if (block.type === "chart" && block.text.trim()) {
+    try {
+      const chart = JSON.parse(block.text) as { title?: string; labels: string[]; values: number[] };
+      if (!Array.isArray(chart.labels) || !Array.isArray(chart.values) || chart.labels.length !== chart.values.length || !chart.values.every(Number.isFinite)) {
+        throw new Error("Invalid chart data");
+      }
+      const max = Math.max(1, ...chart.values);
+      return <div className="chart-preview">
+        {chart.title && <strong>{chart.title}</strong>}
+        <div className="chart-bars">{chart.values.map((value, index) => <div className="chart-column" key={index}>
+          <span>{value}</span><div className="chart-track"><i style={{ height: `${Math.max(3, value / max * 100)}%` }}/></div><small>{chart.labels[index]}</small>
+        </div>)}</div>
+      </div>;
+    } catch {
+      return <p className="chart-hint">Chart data: JSON with matching labels and numeric values.</p>;
+    }
+  }
+  return null;
+}
 
 export default function ChapterEditor({ chapter, locale, userId, aiEnabled, canComment, canResolve, onSaved }: Props) {
   const t = labels[locale];
@@ -592,10 +624,11 @@ export default function ChapterEditor({ chapter, locale, userId, aiEnabled, canC
             <textarea
               value={block.text}
               onChange={(event) => updateBlock(block.id, event.target.value)}
-              placeholder={["image", "drawing", "table", "chart", "formula", "audio", "video"].includes(block.type) ? t.mediaPlaceholder : t.placeholder}
+              placeholder={block.type === "table" ? "Tab-separated rows (first row is the header)…" : block.type === "chart" ? '{"title":"Chart title","labels":["A","B"],"values":[12,18]}' : block.type === "formula" ? "LaTeX: \\frac{a}{b}" : ["image", "drawing", "audio", "video"].includes(block.type) ? t.mediaPlaceholder : t.placeholder}
               rows={block.type === "heading" ? 2 : block.type === "quote" ? 3 : 4}
               aria-label={t[block.type]}
             />
+            {renderBlockPreview(block)}
             {["image", "drawing", "audio", "video"].includes(block.type) && (
               <div className="asset-controls">
                 <label className="asset-upload">
