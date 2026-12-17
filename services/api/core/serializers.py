@@ -1,12 +1,13 @@
 from django.contrib.auth import get_user_model, password_validation
 from rest_framework import serializers
 
-from .models import Book, BookRevision, Chapter, Note, WorkflowStage
+from .models import Book, BookMembership, BookRevision, Chapter, Note, WorkflowStage
 
 User = get_user_model()
 
 
 class RegistrationSerializer(serializers.ModelSerializer):
+    email = serializers.EmailField(required=True)
     password = serializers.CharField(write_only=True, min_length=10, style={"input_type": "password"})
 
     class Meta:
@@ -60,6 +61,16 @@ class BookRevisionSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class BookMembershipSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(source="user.username", read_only=True)
+    email = serializers.EmailField(source="user.email", read_only=True)
+
+    class Meta:
+        model = BookMembership
+        fields = ["id", "username", "email", "role", "created_at"]
+        read_only_fields = fields
+
+
 class ChapterSerializer(serializers.ModelSerializer):
     class Meta:
         model = Chapter
@@ -95,3 +106,8 @@ class WorkflowStageSerializer(serializers.ModelSerializer):
         model = WorkflowStage
         fields = ["id", "book", "key", "title", "position", "status", "notes", "updated_at"]
         read_only_fields = ["id", "book", "key", "title", "position", "updated_at"]
+
+    def validate_status(self, value):
+        if value not in {"not_started", "in_progress", "completed", "blocked"}:
+            raise serializers.ValidationError("Status must be not_started, in_progress, completed, or blocked.")
+        return value
