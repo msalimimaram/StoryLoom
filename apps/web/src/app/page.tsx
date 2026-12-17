@@ -371,7 +371,7 @@ export default function HomePage() {
                 <p>{t.revision} {selectedChapter?.revision_number ?? selected.revision_number} · {new Date(selected.updated_at).toLocaleDateString(locale === "fa" ? "fa-IR" : "en-US")}</p>
                 <div className="ai-policy-control">
                   <label>{t.aiPolicy}
-                    <select value={selected.ai_processing_policy} disabled={busy} onChange={(event) => void updateAiPolicy(event.target.value as Book["ai_processing_policy"])}>
+                    <select value={selected.ai_processing_policy} disabled={busy || selected.owner_id !== user.id} onChange={(event) => void updateAiPolicy(event.target.value as Book["ai_processing_policy"])}>
                       <option value="device_only">{t.deviceOnly}</option>
                       <option value="trusted_server">{t.trustedServer}</option>
                       <option value="hybrid">{t.hybrid}</option>
