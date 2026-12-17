@@ -10,7 +10,8 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from docx import Document
-from docx.shared import Inches, Pt
+from docx.shared import Inches
+from PIL import Image as PILImage, ImageOps
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import A4
@@ -19,7 +20,7 @@ from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Image as PDFImage
-from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 CONTENT_TYPES = {
     "md": "text/markdown; charset=utf-8",
@@ -32,6 +33,18 @@ CONTENT_TYPES = {
 def read_asset(asset):
     with asset.file.open("rb") as stream:
         return stream.read()
+
+
+def normalized_image(asset):
+    source = io.BytesIO(read_asset(asset))
+    with PILImage.open(source) as image:
+        image = ImageOps.exif_transpose(image)
+        if image.mode not in {"RGB", "RGBA"}:
+            image = image.convert("RGBA" if "transparency" in image.info else "RGB")
+        output = io.BytesIO()
+        image.save(output, format="PNG")
+        output.seek(0)
+        return output
 
 
 def book_sections(book):
@@ -157,7 +170,7 @@ def render_docx(book, assets):
                 else:
                     document.add_paragraph(text)
             elif kind in {"image", "drawing"} and asset:
-                document.add_picture(io.BytesIO(read_asset(asset)), width=Inches(5.5))
+                document.add_picture(normalized_image(asset), width=Inches(5.5))
                 if text:
                     document.add_paragraph(text, style="Caption")
             elif kind in {"audio", "video"} and asset:
@@ -208,7 +221,7 @@ def render_pdf(book, assets):
             if kind == "heading":
                 story.append(Paragraph(escape(_rtl(text)), heading))
             elif kind in {"image", "drawing"} and asset:
-                story.append(PDFImage(io.BytesIO(read_asset(asset)), width=150 * mm, height=95 * mm, kind="proportional"))
+                story.append(PDFImage(normalized_image(asset), width=150 * mm, height=95 * mm, kind="proportional"))
                 if text:
                     story.append(Paragraph(escape(_rtl(text)), body))
             elif kind == "table":
@@ -247,7 +260,7 @@ def render_pdf(book, assets):
 
 def render_epub(book, assets):
     identifier = str(uuid.uuid4())
-    manifest = ['<item id="content" href="content.xhtml" media-type="application/xhtml+xml"/>', '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>']
+    manifest = ['<item id="content" href="content.xhtml" media-type="application/xhtml+xml"/>', '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>', '<item id="style" href="style.css" media-type="text/css"/>']
     spine = ['<itemref idref="content"/>']
     body = [f"<h1>{html.escape(book.title)}</h1>"]
     if book.description:
@@ -297,7 +310,7 @@ def render_epub(book, assets):
         '<?xml version="1.0" encoding="utf-8"?>'
         '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" lang="' + html.escape(book.language) + '">'
         '<head><title>' + html.escape(book.title) + '</title><link rel="stylesheet" type="text/css" href="style.css"/></head>'
-        '<body>' + "".join(body) + '</body></html>'
+        '<body dir="' + ("rtl" if book.language.startswith("fa") else "ltr") + '">' + "".join(body) + '</body></html>'
     )
     nav = (
         '<?xml version="1.0" encoding="utf-8"?>'
@@ -311,7 +324,7 @@ def render_epub(book, assets):
     )
     opf = (
         '<?xml version="1.0" encoding="utf-8"?>'
-        '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id">'
+        '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id" prefix="dcterms: http://purl.org/dc/terms/">'
         '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
         f'<dc:identifier id="book-id">{identifier}</dc:identifier><dc:title>{html.escape(book.title)}</dc:title>'
         f'<dc:language>{html.escape(book.language)}</dc:language><meta property="dcterms:modified">{datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}</meta>'
