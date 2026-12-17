@@ -142,6 +142,35 @@ class AssetSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Empty files cannot be uploaded.")
         if uploaded.size > 100 * 1024 * 1024:
             raise serializers.ValidationError("Files must be 100 MB or smaller.")
+
+        header = uploaded.read(16)
+        uploaded.seek(0)
+        signatures = {
+            ".png": header.startswith(b"\\x89PNG\\r\\n\\x1a\\n"),
+            ".jpg": header.startswith(b"\\xff\\xd8\\xff"),
+            ".jpeg": header.startswith(b"\\xff\\xd8\\xff"),
+            ".webp": len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP",
+            ".gif": header.startswith((b"GIF87a", b"GIF89a")),
+            ".wav": len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WAVE",
+            ".ogg": header.startswith(b"OggS"),
+            ".m4a": len(header) >= 8 and header[4:8] == b"ftyp",
+            ".mp4": len(header) >= 8 and header[4:8] == b"ftyp",
+            ".webm": header.startswith(b"\\x1a\\x45\\xdf\\xa3"),
+            ".pdf": header.startswith(b"%PDF-"),
+        }
+        if extension in signatures and not signatures[extension]:
+            raise serializers.ValidationError("The file contents do not match the selected file type.")
+        if extension in {".txt", ".md", ".csv"}:
+            try:
+                uploaded.read(8192).decode("utf-8")
+            except UnicodeDecodeError:
+                raise serializers.ValidationError("Text files must use UTF-8 encoding.")
+            finally:
+                uploaded.seek(0)
+        if extension == ".mp3" and not (
+            header.startswith(b"ID3") or (len(header) > 1 and header[0] == 0xFF and header[1] & 0xE0 == 0xE0)
+        ):
+            raise serializers.ValidationError("The file contents do not look like MP3 audio.")
         return uploaded
 
     def validate(self, attrs):
