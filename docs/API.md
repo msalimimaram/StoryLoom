@@ -57,6 +57,7 @@ The previous revision is never overwritten. The new revision links to the prior 
 
 - `GET/POST /chapters/`, `GET/PATCH/PUT/DELETE /chapters/{id}/`
 - `GET /chapters/{id}/revisions/` — chapter revision history.
+- `GET /chapters/{id}/integrity/` — verify the chapter revision hash chain.
 - `POST /chapters/{id}/revisions/` — restore a chapter revision as a new revision.
 - `GET/POST /notes/`, `GET/PATCH/PUT/DELETE /notes/{id}/`
 - `GET /workflow-stages/`, `GET/PATCH/PUT /workflow-stages/{id}/`
