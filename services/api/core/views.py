@@ -381,11 +381,19 @@ class BookViewSet(viewsets.ModelViewSet):
         if book.owner_id != request.user.id:
             raise PermissionDenied("Only the book owner can publish this work.")
         raw_slug = request.data.get("slug") or slugify(book.title)
+        if not isinstance(raw_slug, str):
+            raise ValidationError({"slug": "Slug must be text."})
         slug = slugify(raw_slug)
         if not slug or slug != raw_slug or len(slug) > 180:
             raise ValidationError({"slug": "Provide a URL-safe slug of at most 180 characters."})
         if Publication.objects.filter(slug=slug).exclude(book=book).exists():
             raise ValidationError({"slug": "This publication address is already in use."})
+        title = request.data.get("title") or book.title
+        description = request.data.get("description", book.description)
+        if not isinstance(title, str) or not title.strip() or len(title) > 240:
+            raise ValidationError({"title": "Publication title must be between 1 and 240 characters."})
+        if not isinstance(description, str):
+            raise ValidationError({"description": "Description must be text."})
         access_type = request.data.get("access_type", Publication.AccessType.FREE)
         if access_type not in Publication.AccessType.values:
             raise ValidationError({"access_type": "Choose free, paid, or subscription."})
@@ -404,8 +412,8 @@ class BookViewSet(viewsets.ModelViewSet):
                 defaults={
                     "owner": request.user,
                     "slug": slug,
-                    "title": request.data.get("title") or book.title,
-                    "description": request.data.get("description", book.description),
+                    "title": title.strip(),
+                    "description": description,
                     "access_type": access_type,
                     "price_minor": price_minor,
                     "currency": currency,
@@ -810,7 +818,8 @@ class AssetViewSet(viewsets.ModelViewSet):
             return Asset.objects.filter(public_free).distinct()
         now = timezone.now()
         entitled = (
-            Q(book__publication__entitlements__user=user, book__publication__entitlements__starts_at__lte=now)
+            Q(book__status=Book.Status.PUBLISHED, book__publication__is_listed=True)
+            & Q(book__publication__entitlements__user=user, book__publication__entitlements__starts_at__lte=now)
             & (
                 Q(book__publication__entitlements__expires_at__isnull=True)
                 | Q(book__publication__entitlements__expires_at__gt=now)
