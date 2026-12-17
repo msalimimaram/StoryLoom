@@ -74,6 +74,22 @@ Chapter updates require `expected_revision` and return HTTP 409 for stale writes
 - Anonymous requests have a baseline rate limit.
 - The web API gateway uses same-origin checks for state-changing requests and HttpOnly, SameSite cookies.
 
+## AI writing companion
+
+Server-side AI is disabled by default per book. Set `ai_processing_policy` to `trusted_server` or `hybrid` through a revision-checked book update before sending manuscript text to the self-hosted AI runtime. The device-only policy is the default.
+
+- `POST /books/{id}/ai/suggest/` — create a stored suggestion proposal for a chapter. Payload: `{"chapter_id":"...","instruction":"..." }`.
+- `POST /books/{id}/ai/analyze/` — create a structured analysis report. Payload scope is `chapter` or `book`; chapter scope requires `chapter_id`.
+- `GET /books/{id}/ai/proposals/` — list pending and resolved proposals.
+- `POST /books/{id}/ai/proposals/{proposal_id}/accept/` — explicitly apply a proposal if the source chapter revision is still current.
+- `POST /books/{id}/ai/proposals/{proposal_id}/reject/` — reject a proposal without changing manuscript content.
+- `GET /books/{id}/ai/reports/` — list persisted reports.
+- `GET /books/{id}/ai/reports/compare/?first={report_id}&second={report_id}` — compare report sections.
+
+AI suggestions are stored as pending proposals. No manuscript changes occur until an authorized user explicitly accepts a proposal. Acceptance checks the source revision and returns HTTP 409 if the chapter has changed. AI reports include source revision manifests so later reviews can identify which versions were analyzed.
+
+The optional local AI profile uses Ollama and open-weight models on infrastructure controlled by the operator. It does not use a commercial AI API. Model downloads and inference require local storage, RAM/VRAM, CPU/GPU, and power. Retrieval uses a local FTS index of sources explicitly marked public-domain or licensed; the index is not a training pipeline. Do not ingest copyrighted books without permission.
+
 ## Media assets
 
 - `GET /assets/` — list assets owned by the account or attached to books the account can access.
