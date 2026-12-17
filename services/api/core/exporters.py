@@ -351,7 +351,7 @@ def render_epub(book, assets):
 
 def render_export(book, file_format, assets):
     if file_format == "md":
-        return render_markdown(book, assets), CONTENT_TYPES[file_format], "md"
+        return render_markdown(book, assets).encode("utf-8"), CONTENT_TYPES[file_format], "md"
     if file_format == "docx":
         return render_docx(book, assets), CONTENT_TYPES[file_format], "docx"
     if file_format == "pdf":
