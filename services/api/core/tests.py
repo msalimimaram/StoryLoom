@@ -225,7 +225,7 @@ class AssetAccessTests(TestCase):
 
     def test_asset_upload_is_private_and_available_to_book_collaborators(self):
         self.client.force_authenticate(user=self.owner)
-        upload = SimpleUploadedFile("cover.png", b"\\x89PNG\\r\\n\\x1a\\n" + b"storyloom-image-bytes", content_type="image/png")
+        upload = SimpleUploadedFile("cover.png", b"\x89PNG\r\n\x1a\n" + b"storyloom-image-bytes", content_type="image/png")
         response = self.client.post("/api/assets/", {
             "book": str(self.book.id),
             "kind": "image",
@@ -234,7 +234,7 @@ class AssetAccessTests(TestCase):
         self.assertEqual(response.status_code, 201)
         asset_id = response.data["id"]
         self.assertEqual(response.data["file_name"], "cover.png")
-        expected_bytes = b"\\x89PNG\\r\\n\\x1a\\n" + b"storyloom-image-bytes"
+        expected_bytes = b"\x89PNG\r\n\x1a\n" + b"storyloom-image-bytes"
         self.assertEqual(response.data["file_size"], len(expected_bytes))
 
         self.client.force_authenticate(user=self.collaborator)
