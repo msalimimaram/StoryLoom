@@ -8,7 +8,7 @@ from PIL import Image as PILImage
 from django.contrib.auth import get_user_model, password_validation
 from rest_framework import serializers
 
-from .models import AIProposal, AIReport, Asset, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Comment, ExportArtifact, Note, WorkflowStage
+from .models import AIProposal, AIReport, Asset, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Comment, ExportArtifact, Note, Publication, WorkflowStage
 
 User = get_user_model()
 
@@ -124,6 +124,15 @@ class NoteSerializer(serializers.ModelSerializer):
         if chapter and not book:
             attrs["book"] = chapter.book
         return attrs
+
+
+class PublicationSerializer(serializers.ModelSerializer):
+    author_username = serializers.CharField(source="owner.username", read_only=True)
+
+    class Meta:
+        model = Publication
+        fields = ["id", "slug", "title", "description", "access_type", "price_minor", "currency", "is_listed", "author_username", "published_at", "updated_at"]
+        read_only_fields = fields
 
 
 class ExportArtifactSerializer(serializers.ModelSerializer):
