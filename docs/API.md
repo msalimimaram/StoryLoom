@@ -76,7 +76,7 @@ Chapter updates require `expected_revision` and return HTTP 409 for stale writes
 
 ## AI writing companion
 
-Server-side AI is disabled by default per book. Set `ai_processing_policy` to `trusted_server` or `hybrid` through a revision-checked book update before sending manuscript text to the self-hosted AI runtime. The device-only policy is the default.
+Server-side AI is disabled by default per book. Only the book owner can set `ai_processing_policy` to `trusted_server` or `hybrid` through a revision-checked book update before sending manuscript text to the self-hosted AI runtime. The device-only policy is the default.
 
 - `POST /books/{id}/ai/suggest/` — create a stored suggestion proposal for a chapter. Payload: `{"chapter_id":"...","instruction":"..." }`.
 - `POST /books/{id}/ai/analyze/` — create a structured analysis report. Payload scope is `chapter` or `book`; chapter scope requires `chapter_id`.
