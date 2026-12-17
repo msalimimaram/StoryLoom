@@ -1,11 +1,39 @@
+from django.contrib.auth import get_user_model, password_validation
 from rest_framework import serializers
-from .models import Book
+
+from .models import Book, Chapter, Note, WorkflowStage
+
+User = get_user_model()
+
+
+class RegistrationSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, min_length=10, style={"input_type": "password"})
+
+    class Meta:
+        model = User
+        fields = ["id", "username", "email", "password"]
+        read_only_fields = ["id"]
+
+    def validate_email(self, value):
+        normalized = value.strip().lower()
+        if User.objects.filter(email__iexact=normalized).exists():
+            raise serializers.ValidationError("An account with this email already exists.")
+        return normalized
+
+    def validate_password(self, value):
+        password_validation.validate_password(value)
+        return value
+
+    def create(self, validated_data):
+        return User.objects.create_user(**validated_data)
 
 
 class BookSerializer(serializers.ModelSerializer):
+    expected_revision = serializers.IntegerField(write_only=True, required=False, min_value=0)
+
     class Meta:
         model = Book
-        fields = ["id", "title", "description", "language", "status", "document", "revision_number", "created_at", "updated_at"]
+        fields = ["id", "title", "description", "language", "status", "document", "revision_number", "expected_revision", "created_at", "updated_at"]
         read_only_fields = ["id", "revision_number", "created_at", "updated_at"]
 
     def validate_document(self, value):
@@ -16,3 +44,43 @@ class BookSerializer(serializers.ModelSerializer):
         if value and not isinstance(value.get("blocks", []), list):
             raise serializers.ValidationError("Document blocks must be a list.")
         return value
+
+    def validate(self, attrs):
+        if self.instance and "expected_revision" not in attrs:
+            raise serializers.ValidationError({"expected_revision": "This field is required when updating a book."})
+        return attrs
+
+
+class ChapterSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Chapter
+        fields = ["id", "book", "title", "summary", "position", "document", "created_at", "updated_at"]
+        read_only_fields = ["id", "created_at", "updated_at", "book"]
+
+    def validate_document(self, value):
+        if not isinstance(value, dict) or value.get("schemaVersion") != 1 or not isinstance(value.get("blocks"), list):
+            raise serializers.ValidationError("Chapter document must follow schema version 1.")
+        return value
+
+
+class NoteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Note
+        fields = ["id", "book", "chapter", "title", "body", "color", "pinned", "created_at", "updated_at"]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+    def validate(self, attrs):
+        book = attrs.get("book", getattr(self.instance, "book", None))
+        chapter = attrs.get("chapter", getattr(self.instance, "chapter", None))
+        if chapter and book and chapter.book_id != book.id:
+            raise serializers.ValidationError({"chapter": "The selected chapter does not belong to this book."})
+        if chapter and not book:
+            attrs["book"] = chapter.book
+        return attrs
+
+
+class WorkflowStageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WorkflowStage
+        fields = ["id", "key", "title", "position", "status", "notes", "updated_at"]
+        read_only_fields = ["id", "key", "title", "position", "updated_at"]
