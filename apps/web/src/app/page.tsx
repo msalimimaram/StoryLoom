@@ -104,7 +104,7 @@ export default function HomePage() {
   }, [loadWorkspace]);
 
   useEffect(() => {
-    if (!selected) {
+    if (!selectedBookId) {
       setChapters([]);
       setStages([]);
       setNotes([]);
@@ -117,17 +117,18 @@ export default function HomePage() {
       fetch("/api/chapters", { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
       fetch("/api/workflow-stages", { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
       fetch("/api/notes", { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
-      fetch(`/api/books/${selected.id}/members`, { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
+      fetch(`/api/books/${selectedBookId}/members`, { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
     ]).then(([allChapters, allStages, allNotes, allMembers]) => {
-      setChapters((allChapters as Chapter[]).filter((item) => item.book === selected.id));
-      setStages((allStages as Stage[]).filter((item) => item.book === selected.id));
-      setNotes((allNotes as Note[]).filter((item) => item.book === selected.id));
+      setChapters((allChapters as Chapter[]).filter((item) => item.book === selectedBookId));
+      setStages((allStages as Stage[]).filter((item) => item.book === selectedBookId));
+      setNotes((allNotes as Note[]).filter((item) => item.book === selectedBookId));
       setStandaloneNotes((allNotes as Note[]).filter((item) => !item.book));
       setMembers(allMembers as Member[]);
     }).catch(() => setError(t.error));
-  }, [selected, t.error]);
+  }, [selectedBookId, t.error]);
 
   const completedStages = useMemo(() => stages.filter((stage) => stage.status === "completed").length, [stages]);
+  const selectedBookId = selected?.id;
 
   const handleChapterSaved = useCallback((updated: EditableChapter) => {
     setSelectedChapter(updated);
