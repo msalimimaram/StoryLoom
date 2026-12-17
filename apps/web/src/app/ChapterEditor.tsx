@@ -17,6 +17,14 @@ export type EditableChapter = {
   document: ChapterDocument;
 };
 
+type ChapterRevision = {
+  id: string;
+  number: number;
+  author_username: string;
+  is_snapshot: boolean;
+  created_at: string;
+};
+
 type Props = {
   chapter: EditableChapter;
   locale: "en" | "fa";
@@ -33,6 +41,8 @@ const labels = {
     up: "Move up", down: "Move down", placeholder: "Start writing…",
     mediaPlaceholder: "Describe this block or attach an image, audio, or video file.",
     upload: "Attach media", uploadFailed: "Upload failed. Check the file type and size.",
+    history: "Version history", restore: "Restore this version", close: "Close",
+    snapshot: "Snapshot", by: "by",
     conflict: "A newer server version exists. Your local draft is preserved; reload and compare before continuing.",
     staleDraft: "A local draft from an older server revision was found and preserved separately. It was not applied automatically.",
     revision: "Revision",
@@ -45,6 +55,8 @@ const labels = {
     up: "انتقال به بالا", down: "انتقال به پایین", placeholder: "نوشتن را آغاز کنید…",
     mediaPlaceholder: "توضیح بلوک را وارد کنید یا فایل تصویر، صوت یا ویدئو را پیوست کنید.",
     upload: "افزودن رسانه", uploadFailed: "بارگذاری ناموفق بود. نوع و حجم فایل را بررسی کنید.",
+    history: "تاریخچه نسخه‌ها", restore: "بازیابی این نسخه", close: "بستن",
+    snapshot: "نسخه پشتیبان", by: "توسط",
     conflict: "نسخه جدیدتری روی سرور وجود دارد. پیش‌نویس محلی حفظ شده است؛ پیش از ادامه، نسخه‌ها را مقایسه کنید.",
     staleDraft: "پیش‌نویس محلی مربوط به نسخه قدیمی‌تری پیدا شد و جداگانه حفظ شده است؛ به‌صورت خودکار اعمال نشد.",
     revision: "نسخه",
@@ -64,6 +76,9 @@ export default function ChapterEditor({ chapter, locale, userId, onSaved }: Prop
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [staleDraft, setStaleDraft] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [history, setHistory] = useState<ChapterRevision[]>([]);
+  const [historyBusy, setHistoryBusy] = useState(false);
   const blocksRef = useRef(blocks);
   const saveRef = useRef<() => Promise<void>>(async () => undefined);
   const draftKey = `storyloom:draft:${userId}:${chapter.id}`;
@@ -160,6 +175,47 @@ export default function ChapterEditor({ chapter, locale, userId, onSaved }: Prop
     setDirty(true);
   }
 
+  async function loadHistory() {
+    setHistoryBusy(true);
+    try {
+      const response = await fetch(`/api/chapters/${chapter.id}/revisions`, { cache: "no-store" });
+      if (!response.ok) throw new Error("History unavailable");
+      setHistory(await response.json() as ChapterRevision[]);
+      setHistoryOpen(true);
+    } catch {
+      setMessage(t.conflict);
+    } finally {
+      setHistoryBusy(false);
+    }
+  }
+
+  async function restoreRevision(item: ChapterRevision) {
+    setSaving(true);
+    try {
+      const response = await fetch(`/api/chapters/${chapter.id}/revisions`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ revision_id: item.id, expected_revision: revision }),
+      });
+      if (!response.ok) {
+        setMessage(response.status === 409 ? t.conflict : t.uploadFailed);
+        return;
+      }
+      const restored = await response.json() as EditableChapter;
+      setBlocks(restored.document?.blocks ?? []);
+      setRevision(restored.revision_number);
+      setDirty(false);
+      localStorage.removeItem(draftKey);
+      setMessage(t.saved);
+      onSaved(restored);
+      setHistoryOpen(false);
+    } catch {
+      setMessage(t.conflict);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function uploadAsset(blockId: string, type: RichBlockType, file?: File) {
     if (!file) return;
     const form = new FormData();
@@ -205,10 +261,25 @@ export default function ChapterEditor({ chapter, locale, userId, onSaved }: Prop
           <span>{saving ? t.saving : dirty ? t.unsaved : message || t.saved}</span>
           <small>{t.revision} {revision}</small>
         </div>
-        <button className="solid-button editor-save" onClick={() => void save()} disabled={!dirty || saving}>
-          {saving ? t.saving : t.save}
-        </button>
+        <div className="editor-actions">
+          <button className="history-button" onClick={() => void loadHistory()} disabled={historyBusy}>{historyBusy ? "…" : t.history}</button>
+          <button className="solid-button editor-save" onClick={() => void save()} disabled={!dirty || saving}>
+            {saving ? t.saving : t.save}
+          </button>
+        </div>
       </div>
+      {historyOpen && (
+        <div className="revision-history">
+          <div className="history-heading"><strong>{t.history}</strong><button onClick={() => setHistoryOpen(false)}>{t.close}</button></div>
+          {history.map((item) => (
+            <div className="history-row" key={item.id}>
+              <div><strong>#{item.number}</strong><span>{t.by} {item.author_username}</span>{item.is_snapshot && <small>{t.snapshot}</small>}</div>
+              <time>{new Date(item.created_at).toLocaleString(locale === "fa" ? "fa-IR" : "en-US")}</time>
+              <button onClick={() => void restoreRevision(item)} disabled={saving || item.number === revision}>{t.restore}</button>
+            </div>
+          ))}
+        </div>
+      )}
       {staleDraft && <p className="editor-warning">{t.staleDraft}</p>}
       {message && dirty && <p className="editor-warning">{message}</p>}
       <div className="block-adder">
