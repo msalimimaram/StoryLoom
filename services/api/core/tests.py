@@ -234,12 +234,13 @@ class AssetAccessTests(TestCase):
         self.assertEqual(response.status_code, 201)
         asset_id = response.data["id"]
         self.assertEqual(response.data["file_name"], "cover.png")
-        self.assertEqual(response.data["file_size"], len(b"\\x89PNG\\r\\n\\x1a\\n" + b"\\x89PNG\\r\\n\\x1a\\n" + b"storyloom-image-bytes"))
+        expected_bytes = b"\\x89PNG\\r\\n\\x1a\\n" + b"storyloom-image-bytes"
+        self.assertEqual(response.data["file_size"], len(expected_bytes))
 
         self.client.force_authenticate(user=self.collaborator)
         download = self.client.get(f"/api/assets/{asset_id}/download/")
         self.assertEqual(download.status_code, 200)
-        self.assertEqual(b"".join(download.streaming_content), b"storyloom-image-bytes")
+        self.assertEqual(b"".join(download.streaming_content), expected_bytes)
 
         self.client.force_authenticate(user=self.outsider)
         denied = self.client.get(f"/api/assets/{asset_id}/download/")
