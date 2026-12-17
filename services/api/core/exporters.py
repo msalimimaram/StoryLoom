@@ -55,7 +55,7 @@ def block_asset(block, assets):
 
 
 def table_rows(text):
-    return [line.split("\\t") for line in text.splitlines() if line.strip()]
+    return [line.split("\t") for line in text.splitlines() if line.strip()]
 
 
 def chart_data(text):
@@ -78,9 +78,9 @@ def markdown_block(block, assets):
     if kind == "heading":
         return f"## {text}"
     if kind == "quote":
-        return "\\n".join(f"> {line}" for line in text.splitlines())
+        return "\n".join(f"> {line}" for line in text.splitlines())
     if kind == "formula":
-        return f"$$\\n{text}\\n$$"
+        return f"$$\n{text}\n$$"
     if kind == "table":
         rows = table_rows(text)
         if not rows:
@@ -88,14 +88,14 @@ def markdown_block(block, assets):
         header = "| " + " | ".join(rows[0]) + " |"
         rule = "| " + " | ".join("---" for _ in rows[0]) + " |"
         body = ["| " + " | ".join(row) + " |" for row in rows[1:]]
-        return "\\n".join([header, rule, *body])
+        return "\n".join([header, rule, *body])
     if kind == "chart":
         data = chart_data(text)
         if not data:
             return text
         title = data.get("title", "Chart")
         rows = ["| " + str(label) + " | " + str(value) + " |" for label, value in zip(data["labels"], data["values"])]
-        return f"**{title}**\\n\\n" + "\\n".join(rows)
+        return f"**{title}**\n\n" + "\n".join(rows)
     if asset and kind in {"image", "drawing"}:
         encoded = base64.b64encode(read_asset(asset)).decode("ascii")
         return f"![{text or asset.original_filename}](data:{asset.content_type};base64,{encoded})"
@@ -114,7 +114,7 @@ def render_markdown(book, assets):
             parts.extend(["", f"# {title}"])
         for block in blocks:
             parts.extend(["", markdown_block(block, assets)])
-    return "\\n".join(parts).strip() + "\\n"
+    return "\n".join(parts).strip() + "\n"
 
 
 def render_docx(book, assets):
@@ -173,7 +173,7 @@ def render_docx(book, assets):
 
 
 def _rtl(text):
-    if not re.search(r"[\\u0600-\\u06ff]", text):
+    if not re.search(r"[\u0600-\u06ff]", text):
         return text
     try:
         import arabic_reshaper
@@ -240,7 +240,7 @@ def render_pdf(book, assets):
             elif kind in {"audio", "video"} and asset:
                 story.append(Paragraph(escape(_rtl(f"{kind.title()}: {asset.original_filename}")), body))
             else:
-                story.append(Paragraph(escape(_rtl(text)).replace("\\n", "<br/>"), body))
+                story.append(Paragraph(escape(_rtl(text)).replace("\n", "<br/>"), body))
     doc.build(story)
     return output.getvalue()
 
