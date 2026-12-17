@@ -38,7 +38,7 @@ const copy = {
     standaloneNotes: "Quick notes",
     aiPolicy: "AI privacy", deviceOnly: "Device only", trustedServer: "Trusted server", hybrid: "Hybrid",
     aiPolicyNotice: "Trusted server mode sends this manuscript to your StoryLoom AI server for processing.",
-    exportBook: "Export book", exporting: "Preparing…", exportReady: "Export ready",
+    exportBook: "Export book", exporting: "Preparing…", exportReady: "Export ready", explore: "Explore books",
     role: "Role", editor: "Editor", commenter: "Commenter", reader: "Reader", remove: "Remove",
   },
   fa: {
@@ -57,7 +57,7 @@ const copy = {
     standaloneNotes: "یادداشت‌های مستقل",
     aiPolicy: "حریم خصوصی هوش مصنوعی", deviceOnly: "فقط دستگاه", trustedServer: "سرور مورد اعتماد", hybrid: "ترکیبی",
     aiPolicyNotice: "در حالت سرور مورد اعتماد، متن این کتاب برای پردازش به سرور هوش مصنوعی StoryLoom ارسال می‌شود.",
-    exportBook: "خروجی کتاب", exporting: "در حال آماده‌سازی…", exportReady: "فایل آماده شد",
+    exportBook: "خروجی کتاب", exporting: "در حال آماده‌سازی…", exportReady: "فایل آماده شد", explore: "کاوش کتاب‌ها",
     role: "نقش", editor: "ویرایشگر", commenter: "نظر‌دهنده", reader: "خواننده", remove: "حذف",
   },
 };
@@ -341,6 +341,7 @@ export default function HomePage() {
         <a className="brand" href="/"><span className="brand-mark">S</span> storyloom</a>
         <div className="topbar-right">
           <span className="topbar-caption">{t.tagline}</span>
+          <a className="topbar-explore" href="/explore">{t.explore}</a>
           <button className="language-toggle" onClick={() => setLocale(locale === "en" ? "fa" : "en")}>{locale === "en" ? "فارسی" : "English"}</button>
           {user && <button className="quiet-button" onClick={signOut}>{t.signout}</button>}
         </div>
