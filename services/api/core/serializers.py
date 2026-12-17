@@ -135,17 +135,22 @@ class CommentSerializer(serializers.ModelSerializer):
         book = attrs.get("book", getattr(self.instance, "book", None))
         chapter = attrs.get("chapter", getattr(self.instance, "chapter", None))
         parent = attrs.get("parent", getattr(self.instance, "parent", None))
+        if self.instance and parent and parent.pk == self.instance.pk:
+            raise serializers.ValidationError({"parent": "A comment cannot reply to itself."})
+        if parent:
+            book = book or parent.book
+            chapter = chapter if "chapter" in attrs else parent.chapter
+            attrs.setdefault("book", book)
+            if chapter:
+                attrs.setdefault("chapter", chapter)
+            if parent.book_id != book.id:
+                raise serializers.ValidationError({"parent": "A reply must belong to the same book."})
+            if parent.chapter_id != (chapter.id if chapter else None):
+                raise serializers.ValidationError({"parent": "A reply must belong to the same chapter."})
         if chapter and book and chapter.book_id != book.id:
             raise serializers.ValidationError({"chapter": "The selected chapter does not belong to this book."})
         if chapter and not book:
             attrs["book"] = chapter.book
-            book = chapter.book
-        if parent and book and parent.book_id != book.id:
-            raise serializers.ValidationError({"parent": "A reply must belong to the same book."})
-        if parent and chapter and parent.chapter_id != chapter.id:
-            raise serializers.ValidationError({"parent": "A reply must belong to the same chapter."})
-        if parent and not chapter:
-            attrs["chapter"] = parent.chapter
         return attrs
 
 
