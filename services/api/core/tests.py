@@ -1,3 +1,6 @@
+from datetime import timedelta
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
@@ -54,6 +57,27 @@ class BookPrivacyTests(TestCase):
         response = self.client.get(f"/api/books/{self.book.id}/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["title"], "Private manuscript")
+
+    def test_snapshots_are_marked_only_after_five_minutes_and_content_change(self):
+        self.client.force_authenticate(user=self.owner)
+        created = self.client.post("/api/books/", {"title": "Snapshot book"}, format="json")
+        book_id = created.data["id"]
+        first = BookRevision.objects.get(book_id=book_id, number=0)
+        self.assertTrue(first.is_snapshot)
+        with patch("core.views.timezone.now", return_value=first.created_at + timedelta(minutes=4)):
+            self.client.patch(f"/api/books/{book_id}/", {
+                "document": {"schemaVersion": 1, "blocks": [{"id": "p1", "type": "paragraph", "text": "first"}]},
+                "expected_revision": 0,
+            }, format="json")
+        early = BookRevision.objects.get(book_id=book_id, number=1)
+        self.assertFalse(early.is_snapshot)
+        with patch("core.views.timezone.now", return_value=first.created_at + timedelta(minutes=6)):
+            self.client.patch(f"/api/books/{book_id}/", {
+                "document": {"schemaVersion": 1, "blocks": [{"id": "p2", "type": "paragraph", "text": "second"}]},
+                "expected_revision": 1,
+            }, format="json")
+        later = BookRevision.objects.get(book_id=book_id, number=2)
+        self.assertTrue(later.is_snapshot)
 
     def test_revision_integrity_endpoint_verifies_hash_chain(self):
         self.client.force_authenticate(user=self.owner)
