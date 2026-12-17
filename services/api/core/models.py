@@ -105,6 +105,7 @@ class BookRevision(models.Model):
     document = models.JSONField()
     content_hash = models.CharField(max_length=64)
     previous_hash = models.CharField(max_length=64, blank=True)
+    is_snapshot = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -128,6 +129,7 @@ class ChapterRevision(models.Model):
     document = models.JSONField()
     content_hash = models.CharField(max_length=64)
     previous_hash = models.CharField(max_length=64, blank=True)
+    is_snapshot = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
