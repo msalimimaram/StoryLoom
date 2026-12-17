@@ -1,4 +1,5 @@
 import uuid
+
 from django.conf import settings
 from django.db import models
 
@@ -28,6 +29,69 @@ class Book(models.Model):
         return self.title
 
 
+class BookMembership(models.Model):
+    class Role(models.TextChoices):
+        EDITOR = "editor", "Editor"
+        COMMENTER = "commenter", "Commenter"
+        READER = "reader", "Reader"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name="memberships")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="book_memberships")
+    role = models.CharField(max_length=16, choices=Role.choices, default=Role.READER)
+    invited_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="book_invitations_sent")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["book", "user"], name="unique_book_member")]
+
+
+class Chapter(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name="chapters")
+    title = models.CharField(max_length=240, default="Untitled chapter")
+    summary = models.TextField(blank=True)
+    position = models.PositiveIntegerField(default=0)
+    document = models.JSONField(default=lambda: {"schemaVersion": 1, "direction": "auto", "blocks": []})
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["position", "created_at"]
+        constraints = [models.UniqueConstraint(fields=["book", "position"], name="unique_chapter_position_per_book")]
+
+
+class Note(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="storyloom_notes")
+    book = models.ForeignKey(Book, on_delete=models.CASCADE, null=True, blank=True, related_name="notes")
+    chapter = models.ForeignKey(Chapter, on_delete=models.SET_NULL, null=True, blank=True, related_name="notes")
+    title = models.CharField(max_length=240, blank=True)
+    body = models.TextField(blank=True)
+    color = models.CharField(max_length=24, default="default")
+    pinned = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-pinned", "-updated_at"]
+
+
+class WorkflowStage(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name="workflow_stages")
+    key = models.CharField(max_length=40)
+    title = models.CharField(max_length=120)
+    position = models.PositiveSmallIntegerField()
+    status = models.CharField(max_length=16, default="not_started")
+    notes = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["position"]
+        constraints = [models.UniqueConstraint(fields=["book", "key"], name="unique_workflow_stage_per_book")]
+
+
 class BookRevision(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name="revisions")
@@ -35,6 +99,7 @@ class BookRevision(models.Model):
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     document = models.JSONField()
     content_hash = models.CharField(max_length=64)
+    previous_hash = models.CharField(max_length=64, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -45,6 +110,9 @@ class BookRevision(models.Model):
         if self.pk and BookRevision.objects.filter(pk=self.pk).exists():
             raise ValueError("Book revisions are immutable.")
         super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Book revisions are immutable.")
 
 
 class AuditEvent(models.Model):
