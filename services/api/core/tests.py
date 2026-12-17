@@ -34,8 +34,8 @@ class AuthenticationTests(TestCase):
 class BookPrivacyTests(TestCase):
     def setUp(self):
         user_model = get_user_model()
-        self.owner = user_model.objects.create_user(username="author-one", password="test-password-123")
-        self.other = user_model.objects.create_user(username="author-two", password="test-password-123")
+        self.owner = user_model.objects.create_user(username="author-one", email="owner@example.test", password="test-password-123")
+        self.other = user_model.objects.create_user(username="author-two", email="other@example.test", password="test-password-123")
         self.book = Book.objects.create(owner=self.owner, title="Private manuscript")
         self.client = APIClient()
 
@@ -113,3 +113,24 @@ class BookPrivacyTests(TestCase):
         self.assertEqual(self.book.revision_number, 2)
         self.assertEqual(self.book.document, first.document)
         self.assertEqual(self.book.revisions.count(), 3)
+
+    def test_owner_can_add_and_remove_collaborator(self):
+        self.client.force_authenticate(user=self.owner)
+        added = self.client.post(f"/api/books/{self.book.id}/members/", {
+            "username": self.other.username, "role": "editor",
+        }, format="json")
+        self.assertEqual(added.status_code, 201)
+        self.assertEqual(added.data["role"], "editor")
+        self.client.force_authenticate(user=self.other)
+        book_read = self.client.get(f"/api/books/{self.book.id}/")
+        self.assertEqual(book_read.status_code, 200)
+        chapter_create = self.client.post("/api/chapters/", {
+            "book": str(self.book.id), "title": "Collaborative chapter", "position": 0,
+        }, format="json")
+        self.assertEqual(chapter_create.status_code, 201)
+        self.client.force_authenticate(user=self.owner)
+        removed = self.client.delete(f"/api/books/{self.book.id}/members/{added.data['id']}/")
+        self.assertEqual(removed.status_code, 204)
+        self.client.force_authenticate(user=self.other)
+        denied = self.client.get(f"/api/books/{self.book.id}/")
+        self.assertEqual(denied.status_code, 404)
