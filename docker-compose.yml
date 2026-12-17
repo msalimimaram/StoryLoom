@@ -23,6 +23,7 @@ services:
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,api
       DATABASE_URL: postgres://${POSTGRES_USER:-storyloom}:${POSTGRES_PASSWORD:-storyloom_dev_only}@db:5432/${POSTGRES_DB:-storyloom}
       CORS_ALLOWED_ORIGINS: http://localhost:3000
+      AI_SERVICE_URL: http://ai:8100
     ports:
       - "8000:8000"
     volumes:
@@ -30,6 +31,32 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:0.6.8
+    profiles: ["ai"]
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+
+  ai:
+    build:
+      context: ./services/ai
+    profiles: ["ai"]
+    environment:
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:4b}
+      KNOWLEDGE_DB_PATH: /data/knowledge.sqlite3
+    volumes:
+      - ai_knowledge:/data
+      - ./knowledge-imports:/imports:ro
+    expose:
+      - "8100"
+    depends_on:
+      - ollama
     restart: unless-stopped
 
   web:
@@ -46,3 +73,5 @@ services:
 volumes:
   postgres_data:
   media_data:
+  ollama_data:
+  ai_knowledge:
