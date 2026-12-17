@@ -34,6 +34,7 @@ const copy = {
     noChapters: "No chapters yet. Start anywhere.", revision: "Revision",
     notes: "Notes & ideas", newNote: "Add note", noteTitle: "Note title", noteBody: "Capture an idea…",
     collaborators: "Collaborators", addCollaborator: "Add collaborator", identity: "Username or email",
+    standaloneNotes: "Quick notes",
     role: "Role", editor: "Editor", commenter: "Commenter", reader: "Reader", remove: "Remove",
   },
   fa: {
@@ -49,6 +50,7 @@ const copy = {
     noChapters: "هنوز فصلی وجود ندارد. از هر نقطه‌ای شروع کنید.", revision: "نسخه",
     notes: "یادداشت‌ها و ایده‌ها", newNote: "افزودن یادداشت", noteTitle: "عنوان یادداشت", noteBody: "ایده‌ای را ثبت کنید…",
     collaborators: "همکاران", addCollaborator: "افزودن همکار", identity: "نام کاربری یا ایمیل",
+    standaloneNotes: "یادداشت‌های مستقل",
     role: "نقش", editor: "ویرایشگر", commenter: "نظر‌دهنده", reader: "خواننده", remove: "حذف",
   },
 };
@@ -63,6 +65,9 @@ export default function HomePage() {
   const [selectedChapter, setSelectedChapter] = useState<Chapter | null>(null);
   const [stages, setStages] = useState<Stage[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
+  const [standaloneNotes, setStandaloneNotes] = useState<Note[]>([]);
+  const [standaloneTitle, setStandaloneTitle] = useState("");
+  const [standaloneBody, setStandaloneBody] = useState("");
   const [members, setMembers] = useState<Member[]>([]);
   const [memberIdentity, setMemberIdentity] = useState("");
   const [memberRole, setMemberRole] = useState<Member["role"]>("reader");
@@ -75,15 +80,18 @@ export default function HomePage() {
   const [chapterTitle, setChapterTitle] = useState("");
 
   const loadWorkspace = useCallback(async () => {
-    const [meResponse, booksResponse] = await Promise.all([
+    const [meResponse, booksResponse, notesResponse] = await Promise.all([
       fetch("/api/auth/me", { cache: "no-store" }),
       fetch("/api/books", { cache: "no-store" }),
+      fetch("/api/notes", { cache: "no-store" }),
     ]);
-    if (!meResponse.ok || !booksResponse.ok) throw new Error("AUTH_REQUIRED");
+    if (!meResponse.ok || !booksResponse.ok || !notesResponse.ok) throw new Error("AUTH_REQUIRED");
     const me = await meResponse.json();
     const library = await booksResponse.json();
+    const accountNotes = await notesResponse.json() as Note[];
     setUser(me);
     setBooks(library);
+    setStandaloneNotes(accountNotes.filter((note) => !note.book));
   }, []);
 
   useEffect(() => {
@@ -95,6 +103,7 @@ export default function HomePage() {
       setChapters([]);
       setStages([]);
       setNotes([]);
+      setStandaloneNotes([]);
       setMembers([]);
       setSelectedChapter(null);
       return;
@@ -109,6 +118,7 @@ export default function HomePage() {
       setChapters((allChapters as Chapter[]).filter((item) => item.book === selected.id));
       setStages((allStages as Stage[]).filter((item) => item.book === selected.id));
       setNotes((allNotes as Note[]).filter((item) => item.book === selected.id));
+      setStandaloneNotes((allNotes as Note[]).filter((item) => !item.book));
       setMembers(allMembers as Member[]);
     }).catch(() => setError(t.error));
   }, [selected, t.error]);
@@ -205,6 +215,23 @@ export default function HomePage() {
     finally { setBusy(false); }
   }
 
+  async function createStandaloneNote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!standaloneTitle.trim() && !standaloneBody.trim()) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/notes", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: standaloneTitle.trim(), body: standaloneBody.trim() }),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      const note = await response.json() as Note;
+      setStandaloneNotes((previous) => [note, ...previous]);
+      setStandaloneTitle(""); setStandaloneBody("");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t.error); }
+    finally { setBusy(false); }
+  }
+
   async function addCollaborator(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected || !memberIdentity.trim()) return;
@@ -231,8 +258,10 @@ export default function HomePage() {
 
   async function deleteNote(note: Note) {
     const response = await fetch(`/api/notes/${note.id}`, { method: "DELETE" });
-    if (response.ok) setNotes((previous) => previous.filter((item) => item.id !== note.id));
-    else setError(t.error);
+    if (response.ok) {
+      setNotes((previous) => previous.filter((item) => item.id !== note.id));
+      setStandaloneNotes((previous) => previous.filter((item) => item.id !== note.id));
+    } else setError(t.error);
   }
 
   async function updateStage(stage: Stage) {
@@ -297,6 +326,17 @@ export default function HomePage() {
               </button>)}
               {books.length === 0 && <p className="empty-copy">{t.noBooks}</p>}
             </div>
+            <section className="quick-notes">
+              <div className="card-heading"><h3>{t.standaloneNotes}</h3><span>{standaloneNotes.length.toString().padStart(2, "0")}</span></div>
+              <form onSubmit={createStandaloneNote}>
+                <input value={standaloneTitle} onChange={(e) => setStandaloneTitle(e.target.value)} placeholder={t.noteTitle} aria-label={t.noteTitle}/>
+                <textarea value={standaloneBody} onChange={(e) => setStandaloneBody(e.target.value)} placeholder={t.noteBody} rows={2} aria-label={t.noteBody}/>
+                <button disabled={busy || (!standaloneTitle.trim() && !standaloneBody.trim())}>+</button>
+              </form>
+              {standaloneNotes.slice(0, 5).map((note) => <article className="quick-note-item" key={note.id}>
+                <strong>{note.title || t.notes}</strong><p>{note.body}</p><button onClick={() => void deleteNote(note)}>×</button>
+              </article>)}
+            </section>
           </aside>
           <section className="book-workspace">
             {selected ? <>
