@@ -1,10 +1,12 @@
 import hashlib
 import json
+from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Q
 from django.http import JsonResponse
+from django.utils import timezone
 from django.views.decorators.http import require_GET
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
@@ -201,6 +203,11 @@ class BookViewSet(viewsets.ModelViewSet):
     def _record_revision(self, book):
         previous = book.revisions.order_by("-number").first()
         previous_hash = previous.content_hash if previous else ""
+        document_changed = previous is None or previous.document != book.document
+        last_snapshot = book.revisions.filter(is_snapshot=True).order_by("-number").first()
+        is_snapshot = document_changed and (
+            last_snapshot is None or timezone.now() - last_snapshot.created_at >= timedelta(minutes=5)
+        )
         canonical = json.dumps(book.document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         digest = hashlib.sha256(f"{previous_hash}:{canonical}".encode("utf-8")).hexdigest()
         BookRevision.objects.create(
@@ -210,6 +217,7 @@ class BookViewSet(viewsets.ModelViewSet):
             document=book.document,
             content_hash=digest,
             previous_hash=previous_hash,
+            is_snapshot=is_snapshot,
         )
 
 
@@ -289,6 +297,11 @@ class ChapterViewSet(viewsets.ModelViewSet):
     def _record_revision(self, chapter):
         previous = chapter.revisions.order_by("-number").first()
         previous_hash = previous.content_hash if previous else ""
+        document_changed = previous is None or previous.document != chapter.document
+        last_snapshot = chapter.revisions.filter(is_snapshot=True).order_by("-number").first()
+        is_snapshot = document_changed and (
+            last_snapshot is None or timezone.now() - last_snapshot.created_at >= timedelta(minutes=5)
+        )
         canonical = json.dumps(chapter.document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         digest = hashlib.sha256(f"{previous_hash}:{canonical}".encode("utf-8")).hexdigest()
         ChapterRevision.objects.create(
@@ -298,6 +311,7 @@ class ChapterViewSet(viewsets.ModelViewSet):
             document=chapter.document,
             content_hash=digest,
             previous_hash=previous_hash,
+            is_snapshot=is_snapshot,
         )
 
 
