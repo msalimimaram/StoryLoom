@@ -15,6 +15,7 @@ type Book = {
 };
 type Chapter = EditableChapter & { summary?: string };
 type Stage = { id: string; book: string; key: string; title: string; position: number; status: string; notes: string };
+type Note = { id: string; book: string | null; chapter: string | null; title: string; body: string; pinned: boolean; updated_at: string };
 type User = { id: number; username: string; email: string };
 
 const copy = {
@@ -29,6 +30,7 @@ const copy = {
     chooseBook: "Choose a book to open your workspace.", loading: "Loading your studio…",
     back: "Back to library", backToChapters: "Back to chapters", error: "Something went wrong. Please try again.",
     noChapters: "No chapters yet. Start anywhere.", revision: "Revision",
+    notes: "Notes & ideas", newNote: "Add note", noteTitle: "Note title", noteBody: "Capture an idea…",
   },
   fa: {
     tagline: "استودیویی برای داستان‌هایی که اهمیت دارند", welcome: "کتاب بعدی تو از اینجا آغاز می‌شود.",
@@ -41,6 +43,7 @@ const copy = {
     chooseBook: "برای ورود به فضای کار، یک کتاب انتخاب کنید.", loading: "در حال آماده‌سازی استودیو…",
     back: "بازگشت به کتابخانه", backToChapters: "بازگشت به فصل‌ها", error: "مشکلی رخ داد. دوباره تلاش کنید.",
     noChapters: "هنوز فصلی وجود ندارد. از هر نقطه‌ای شروع کنید.", revision: "نسخه",
+    notes: "یادداشت‌ها و ایده‌ها", newNote: "افزودن یادداشت", noteTitle: "عنوان یادداشت", noteBody: "ایده‌ای را ثبت کنید…",
   },
 };
 
@@ -53,6 +56,9 @@ export default function HomePage() {
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [selectedChapter, setSelectedChapter] = useState<Chapter | null>(null);
   const [stages, setStages] = useState<Stage[]>([]);
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [noteTitle, setNoteTitle] = useState("");
+  const [noteBody, setNoteBody] = useState("");
   const [mode, setMode] = useState<"login" | "register">("login");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -79,6 +85,7 @@ export default function HomePage() {
     if (!selected) {
       setChapters([]);
       setStages([]);
+      setNotes([]);
       setSelectedChapter(null);
       return;
     }
@@ -86,9 +93,11 @@ export default function HomePage() {
     Promise.all([
       fetch("/api/chapters", { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
       fetch("/api/workflow-stages", { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
-    ]).then(([allChapters, allStages]) => {
+      fetch("/api/notes", { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
+    ]).then(([allChapters, allStages, allNotes]) => {
       setChapters((allChapters as Chapter[]).filter((item) => item.book === selected.id));
       setStages((allStages as Stage[]).filter((item) => item.book === selected.id));
+      setNotes((allNotes as Note[]).filter((item) => item.book === selected.id));
     }).catch(() => setError(t.error));
   }, [selected, t.error]);
 
@@ -165,6 +174,29 @@ export default function HomePage() {
       setChapterTitle("");
     } catch (reason) { setError(reason instanceof Error ? reason.message : t.error); }
     finally { setBusy(false); }
+  }
+
+  async function createNote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected || !noteTitle.trim() && !noteBody.trim()) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/notes", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ book: selected.id, title: noteTitle.trim(), body: noteBody.trim() }),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      const note = await response.json() as Note;
+      setNotes((previous) => [note, ...previous]);
+      setNoteTitle(""); setNoteBody("");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t.error); }
+    finally { setBusy(false); }
+  }
+
+  async function deleteNote(note: Note) {
+    const response = await fetch(`/api/notes/${note.id}`, { method: "DELETE" });
+    if (response.ok) setNotes((previous) => previous.filter((item) => item.id !== note.id));
+    else setError(t.error);
   }
 
   async function updateStage(stage: Stage) {
@@ -264,6 +296,20 @@ export default function HomePage() {
                       {stages.map((stage) => <button key={stage.id} className="stage-item" onClick={() => updateStage(stage)}>
                         <span className={stage.status === "completed" ? "stage-check checked" : "stage-check"}>{stage.status === "completed" ? "✓" : ""}</span><span>{stage.title}</span>
                       </button>)}
+                    </div>
+                  </section>
+                  <section className="workspace-card notes-card">
+                    <div className="card-heading"><h3>{t.notes}</h3><span>{notes.length.toString().padStart(2, "0")}</span></div>
+                    <form className="note-create" onSubmit={createNote}>
+                      <input value={noteTitle} onChange={(e) => setNoteTitle(e.target.value)} placeholder={t.noteTitle} aria-label={t.noteTitle}/>
+                      <textarea value={noteBody} onChange={(e) => setNoteBody(e.target.value)} placeholder={t.noteBody} rows={2} aria-label={t.noteBody}/>
+                      <button className="solid-button" disabled={busy || (!noteTitle.trim() && !noteBody.trim())}>{t.newNote}<span>+</span></button>
+                    </form>
+                    <div className="note-list">
+                      {notes.map((note) => <article className="note-item" key={note.id}>
+                        <div><strong>{note.title || t.notes}</strong><button onClick={() => void deleteNote(note)} aria-label="Delete note">×</button></div>
+                        <p>{note.body}</p>
+                      </article>)}
                     </div>
                   </section>
                 </div>
