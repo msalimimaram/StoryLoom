@@ -84,6 +84,8 @@ export default function HomePage() {
   const [bookTitle, setBookTitle] = useState("");
   const [chapterTitle, setChapterTitle] = useState("");
 
+  const selectedBookId = selected?.id;
+
   const loadWorkspace = useCallback(async () => {
     const [meResponse, booksResponse, notesResponse] = await Promise.all([
       fetch("/api/auth/me", { cache: "no-store" }),
@@ -128,7 +130,6 @@ export default function HomePage() {
   }, [selectedBookId, t.error]);
 
   const completedStages = useMemo(() => stages.filter((stage) => stage.status === "completed").length, [stages]);
-  const selectedBookId = selected?.id;
 
   const handleChapterSaved = useCallback((updated: EditableChapter) => {
     setSelectedChapter(updated);
