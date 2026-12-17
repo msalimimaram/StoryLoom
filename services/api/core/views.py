@@ -12,12 +12,13 @@ from rest_framework.exceptions import APIException, PermissionDenied, Validation
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .models import AuditEvent, Book, BookMembership, BookRevision, Chapter, Note, WorkflowStage
+from .models import AuditEvent, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Note, WorkflowStage
 from .permissions import BookAccessPermission, ChapterAccessPermission
 from .serializers import (
     BookMembershipSerializer,
     BookRevisionSerializer,
     BookSerializer,
+    ChapterRevisionSerializer,
     ChapterSerializer,
     NoteSerializer,
     WorkflowStageSerializer,
@@ -45,7 +46,7 @@ def health(request):
 
 class RevisionConflict(APIException):
     status_code = status.HTTP_409_CONFLICT
-    default_detail = "This book has changed since you opened it. Reload and merge your edits before saving."
+    default_detail = "This document has changed since you opened it. Reload and merge your edits before saving."
     default_code = "revision_conflict"
 
 
@@ -197,6 +198,7 @@ class ChapterViewSet(viewsets.ModelViewSet):
             Q(book__owner=self.request.user) | Q(book__memberships__user=self.request.user)
         ).distinct()
 
+    @transaction.atomic
     def perform_create(self, serializer):
         book = Book.objects.filter(
             Q(owner=self.request.user) | Q(memberships__user=self.request.user, memberships__role=BookMembership.Role.EDITOR),
@@ -204,7 +206,72 @@ class ChapterViewSet(viewsets.ModelViewSet):
         ).first()
         if not book:
             raise PermissionDenied("You do not have permission to add chapters to this book.")
-        serializer.save(book=book)
+        chapter = serializer.save(book=book)
+        self._record_revision(chapter)
+        AuditEvent.objects.create(actor=self.request.user, book=book, event_type="chapter.created", metadata={"chapter_id": str(chapter.id)})
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        chapter = Chapter.objects.select_for_update().get(pk=serializer.instance.pk)
+        expected = serializer.validated_data.pop("expected_revision")
+        if expected != chapter.revision_number:
+            raise RevisionConflict()
+        serializer.instance = chapter
+        updated = serializer.save(revision_number=chapter.revision_number + 1)
+        self._record_revision(updated)
+        AuditEvent.objects.create(
+            actor=self.request.user,
+            book=updated.book,
+            event_type="chapter.updated",
+            metadata={"chapter_id": str(updated.id), "revision": updated.revision_number},
+        )
+
+    @action(detail=True, methods=["get", "post"], url_path="revisions")
+    def revisions(self, request, pk=None):
+        chapter = self.get_object()
+        if request.method == "GET":
+            revisions = chapter.revisions.select_related("author").all()
+            return Response(ChapterRevisionSerializer(revisions, many=True).data)
+        expected = request.data.get("expected_revision")
+        revision_id = request.data.get("revision_id")
+        if expected is None or revision_id is None:
+            raise ValidationError({"detail": "revision_id and expected_revision are required."})
+        try:
+            expected = int(expected)
+        except (TypeError, ValueError):
+            raise ValidationError({"expected_revision": "Must be an integer."})
+        with transaction.atomic():
+            locked = Chapter.objects.select_for_update().get(pk=chapter.pk)
+            if expected != locked.revision_number:
+                raise RevisionConflict()
+            source = ChapterRevision.objects.filter(chapter=locked, pk=revision_id).first()
+            if source is None:
+                raise ValidationError({"revision_id": "Revision does not belong to this chapter."})
+            locked.document = source.document
+            locked.revision_number += 1
+            locked.save(update_fields=["document", "revision_number", "updated_at"])
+            self._record_revision(locked)
+            AuditEvent.objects.create(
+                actor=request.user,
+                book=locked.book,
+                event_type="chapter.revision_restored",
+                metadata={"chapter_id": str(locked.id), "source_revision": source.number, "new_revision": locked.revision_number},
+            )
+        return Response(ChapterSerializer(locked).data)
+
+    def _record_revision(self, chapter):
+        previous = chapter.revisions.order_by("-number").first()
+        previous_hash = previous.content_hash if previous else ""
+        canonical = json.dumps(chapter.document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        digest = hashlib.sha256(f"{previous_hash}:{canonical}".encode("utf-8")).hexdigest()
+        ChapterRevision.objects.create(
+            chapter=chapter,
+            number=chapter.revision_number,
+            author=self.request.user,
+            document=chapter.document,
+            content_hash=digest,
+            previous_hash=previous_hash,
+        )
 
 
 class NoteViewSet(viewsets.ModelViewSet):
