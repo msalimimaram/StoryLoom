@@ -160,13 +160,13 @@ class _AuthScreenState extends State<AuthScreen> {
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 30),
-                  TextField(controller: username, decoration: InputDecoration(labelText: widget.isFa ? 'نام کاربری' : 'Username'), textInputAction: TextInputAction.next),
+                  TextField(controller: username, decoration: InputDecoration(labelText: widget.isFa ? 'نام کاربری' : 'Username'), textInputAction: TextInputAction.next, onChanged: (_) => setState(() {})),
                   if (registering) ...[
                     const SizedBox(height: 12),
                     TextField(controller: email, decoration: const InputDecoration(labelText: 'Email'), keyboardType: TextInputType.emailAddress, textInputAction: TextInputAction.next),
                   ],
                   const SizedBox(height: 12),
-                  TextField(controller: password, obscureText: true, decoration: InputDecoration(labelText: widget.isFa ? 'گذرواژه' : 'Password'), onSubmitted: (_) => submit()),
+                  TextField(controller: password, obscureText: true, decoration: InputDecoration(labelText: widget.isFa ? 'گذرواژه' : 'Password'), onChanged: (_) => setState(() {}), onSubmitted: (_) => submit()),
                   if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text(error, style: const TextStyle(color: Colors.red))),
                   const SizedBox(height: 20),
                   FilledButton(
@@ -448,6 +448,7 @@ class _ChapterEditorScreenState extends State<ChapterEditorScreen> {
   final Map<String, TextEditingController> controllers = {};
   final Map<String, dynamic> document = {};
   Timer? autosaveTimer;
+  Future<void> _draftWriteQueue = Future<void>.value();
   int revision = 0;
   bool dirty = false;
   bool saving = false;
@@ -514,11 +515,14 @@ class _ChapterEditorScreenState extends State<ChapterEditorScreen> {
     if (mounted) setState(() => initialized = true);
   }
 
-  Future<void> _persistDraft() async {
-    await widget.api.storage.write(key: draftKey, value: jsonEncode({
+  void _persistDraft() {
+    final snapshot = jsonEncode({
       'base_revision': revision,
       'document': document,
-    }));
+    });
+    _draftWriteQueue = _draftWriteQueue
+        .catchError((Object _) {})
+        .then((_) => widget.api.storage.write(key: draftKey, value: snapshot));
   }
 
   void _editBlock(String id, String value) {
@@ -543,16 +547,29 @@ class _ChapterEditorScreenState extends State<ChapterEditorScreen> {
     if (!dirty || saving || conflict) return;
     setState(() { saving = true; message = ''; });
     try {
+      final submittedSnapshot = jsonEncode(document);
       final result = await widget.api.requestJson('PATCH', 'chapters/$chapterId/', body: {
-        'document': document,
+        'document': jsonDecode(submittedSnapshot),
         'expected_revision': revision,
       }) as Map<String, dynamic>;
       revision = (result['revision_number'] as num).toInt();
-      dirty = false;
-      await widget.api.storage.delete(key: draftKey);
+      if (jsonEncode(document) == submittedSnapshot) {
+        dirty = false;
+        await _draftWriteQueue.catchError((Object _) {});
+        await widget.api.storage.delete(key: draftKey);
+      } else {
+        dirty = true;
+        _persistDraft();
+      }
       if (mounted) setState(() => message = widget.isFa ? 'ذخیره شد' : 'Saved');
     } on ApiException catch (reason) {
-      if (reason.statusCode == 409) conflict = true;
+      if (reason.statusCode == 409) {
+        conflict = true;
+        recoveryText = (document['blocks'] as List)
+            .map((item) => (item as Map)['text']?.toString() ?? '')
+            .where((text) => text.isNotEmpty)
+            .join('\\n\\n');
+      }
       if (mounted) setState(() => message = reason.message);
     } catch (reason) {
       if (mounted) setState(() => message = reason.toString());
@@ -561,13 +578,51 @@ class _ChapterEditorScreenState extends State<ChapterEditorScreen> {
     }
   }
 
+  Future<void> _reloadServerVersion() async {
+    try {
+      final latest = await widget.api.requestJson('GET', 'chapters/$chapterId/') as Map<String, dynamic>;
+      final latestDocument = Map<String, dynamic>.from(latest['document'] as Map);
+      for (final controller in controllers.values) {
+        controller.dispose();
+      }
+      controllers.clear();
+      document
+        ..clear()
+        ..addAll(latestDocument);
+      final blocks = List<Map<String, dynamic>>.from(
+        (document['blocks'] as List).map((item) => Map<String, dynamic>.from(item as Map)),
+      );
+      document['blocks'] = blocks;
+      for (final block in blocks) {
+        final type = block['type'];
+        if (type == 'paragraph' || type == 'heading' || type == 'quote' || type == 'formula') {
+          final id = block['id'].toString();
+          controllers[id] = TextEditingController(text: block['text'] as String? ?? '');
+        }
+      }
+      revision = (latest['revision_number'] as num).toInt();
+      dirty = false;
+      conflict = false;
+      recoveryText = '';
+      await _draftWriteQueue.catchError((Object _) {});
+      await widget.api.storage.delete(key: draftKey);
+      if (mounted) setState(() => message = widget.isFa ? 'نسخه سرور بارگذاری شد' : 'Latest server version loaded');
+    } catch (reason) {
+      if (mounted) setState(() => message = reason.toString());
+    }
+  }
+
   @override
   void dispose() {
     autosaveTimer?.cancel();
-    if (dirty || conflict) {
+    if (conflict) {
+      // Preserve the stale local draft so it can be recovered after reopening.
+    } else if (dirty) {
       _persistDraft();
     } else {
-      widget.api.storage.delete(key: draftKey);
+      _draftWriteQueue = _draftWriteQueue
+          .catchError((Object _) {})
+          .then((_) => widget.api.storage.delete(key: draftKey));
     }
     for (final controller in controllers.values) {
       controller.dispose();
@@ -614,6 +669,7 @@ class _ChapterEditorScreenState extends State<ChapterEditorScreen> {
                       children: [
                         Text(widget.isFa ? 'نسخه سرور تغییر کرده است. پیش‌نویس محلی را کپی و پس از بررسی تعارض، در نسخه جدید اعمال کنید.' : 'The server revision changed. Copy your local draft and reconcile it with the newer server version before saving.', style: const TextStyle(color: Colors.red)),
                         if (recoveryText.isNotEmpty) SelectableText(recoveryText),
+                        TextButton(onPressed: _reloadServerVersion, child: Text(widget.isFa ? 'بارگذاری نسخه سرور' : 'Reload server version')),
                       ],
                     ),
                   ),
