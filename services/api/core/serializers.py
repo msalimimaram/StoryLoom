@@ -57,7 +57,7 @@ class BookRevisionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = BookRevision
-        fields = ["id", "number", "author_username", "document", "content_hash", "previous_hash", "created_at"]
+        fields = ["id", "number", "author_username", "document", "content_hash", "previous_hash", "is_snapshot", "created_at"]
         read_only_fields = fields
 
 
