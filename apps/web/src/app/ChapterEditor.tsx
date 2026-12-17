@@ -6,7 +6,7 @@ export type RichBlockType =
   | "paragraph" | "heading" | "quote" | "image" | "drawing"
   | "table" | "chart" | "formula" | "audio" | "video";
 
-export type RichBlock = { id: string; type: RichBlockType; text: string };
+export type RichBlock = { id: string; type: RichBlockType; text: string; assetId?: string; fileName?: string };
 export type ChapterDocument = { schemaVersion: 1; direction: "auto" | "ltr" | "rtl"; blocks: RichBlock[] };
 export type EditableChapter = {
   id: string;
@@ -32,6 +32,7 @@ const labels = {
     formula: "Formula", audio: "Audio", video: "Video", remove: "Remove",
     up: "Move up", down: "Move down", placeholder: "Start writing…",
     mediaPlaceholder: "Describe this block or add its media reference. Upload support is coming next.",
+    upload: "Attach media", uploadFailed: "Upload failed. Check the file type and size.",
     conflict: "A newer server version exists. Your local draft is preserved; reload and compare before continuing.",
     staleDraft: "A local draft from an older server revision was found and preserved separately. It was not applied automatically.",
     revision: "Revision",
@@ -43,6 +44,7 @@ const labels = {
     formula: "فرمول", audio: "صوت", video: "ویدئو", remove: "حذف",
     up: "انتقال به بالا", down: "انتقال به پایین", placeholder: "نوشتن را آغاز کنید…",
     mediaPlaceholder: "توضیح بلوک یا شناسه رسانه را وارد کنید. امکان بارگذاری رسانه در مرحله بعد اضافه می‌شود.",
+    upload: "افزودن رسانه", uploadFailed: "بارگذاری ناموفق بود. نوع و حجم فایل را بررسی کنید.",
     conflict: "نسخه جدیدتری روی سرور وجود دارد. پیش‌نویس محلی حفظ شده است؛ پیش از ادامه، نسخه‌ها را مقایسه کنید.",
     staleDraft: "پیش‌نویس محلی مربوط به نسخه قدیمی‌تری پیدا شد و جداگانه حفظ شده است؛ به‌صورت خودکار اعمال نشد.",
     revision: "نسخه",
@@ -158,6 +160,31 @@ export default function ChapterEditor({ chapter, locale, userId, onSaved }: Prop
     setDirty(true);
   }
 
+  async function uploadAsset(blockId: string, type: RichBlockType, file?: File) {
+    if (!file) return;
+    const form = new FormData();
+    const kind = type === "image" || type === "drawing" ? "image" : type === "audio" ? "audio" : type === "video" ? "video" : "document";
+    form.append("file", file);
+    form.append("book", chapter.book);
+    form.append("chapter", chapter.id);
+    form.append("kind", kind);
+    setSaving(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/assets", { method: "POST", body: form });
+      if (!response.ok) throw new Error(await response.text());
+      const asset = await response.json() as { id: string; file_name: string };
+      setBlocks((current) => current.map((block) => block.id === blockId
+        ? { ...block, assetId: asset.id, fileName: asset.file_name, text: block.text || asset.file_name }
+        : block));
+      setDirty(true);
+    } catch {
+      setMessage(t.uploadFailed);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function moveBlock(id: string, offset: number) {
     setBlocks((current) => {
       const index = current.findIndex((block) => block.id === id);
@@ -205,6 +232,24 @@ export default function ChapterEditor({ chapter, locale, userId, onSaved }: Prop
               rows={block.type === "heading" ? 2 : block.type === "quote" ? 3 : 4}
               aria-label={t[block.type]}
             />
+            {["image", "drawing", "audio", "video"].includes(block.type) && (
+              <div className="asset-controls">
+                <label className="asset-upload">
+                  {t.upload}
+                  <input
+                    type="file"
+                    accept={block.type === "image" || block.type === "drawing" ? "image/png,image/jpeg,image/webp,image/gif" : block.type === "audio" ? "audio/*" : "video/mp4,video/webm"}
+                    onChange={(event) => void uploadAsset(block.id, block.type, event.target.files?.[0])}
+                  />
+                </label>
+                {block.assetId && <span className="asset-file-name">{block.fileName}</span>}
+              </div>
+            )}
+            {block.assetId && block.type === "image" && <img className="asset-preview" src={`/api/assets/${block.assetId}/download`} alt={block.text || block.fileName || ""}/>}
+            {block.assetId && block.type === "drawing" && <img className="asset-preview drawing-preview" src={`/api/assets/${block.assetId}/download`} alt={block.text || block.fileName || ""}/>}
+            {block.assetId && block.type === "audio" && <audio className="asset-preview" controls src={`/api/assets/${block.assetId}/download`}/>}
+            {block.assetId && block.type === "video" && <video className="asset-preview" controls src={`/api/assets/${block.assetId}/download`}/>}
+
           </article>
         ))}
       </div>
