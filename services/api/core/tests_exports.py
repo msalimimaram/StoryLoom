@@ -24,7 +24,7 @@ class BookExportTests(TestCase):
             title="Opening",
             document={"schemaVersion": 1, "direction": "auto", "blocks": [
                 {"id": "p1", "type": "paragraph", "text": "A story begins."},
-                {"id": "t1", "type": "table", "text": "Name\\tValue\\nAlpha\\t10"},
+                {"id": "t1", "type": "table", "text": "Name\tValue\nAlpha\t10"},
                 {"id": "c1", "type": "chart", "text": '{"title":"Progress","labels":["A","B"],"values":[2,5]}'},
                 {"id": "f1", "type": "formula", "text": "\\frac{a}{b}"},
             ]},
