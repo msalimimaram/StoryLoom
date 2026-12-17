@@ -193,7 +193,7 @@ export default function HomePage() {
 
   async function exportBook() {
     if (!selected) return;
-    setExportBusy(true); setExportMessage("");
+    setExportBusy(true); setExportMessage(""); setError("");
     try {
       const created = await fetch(`/api/books/${selected.id}/exports`, {
         method: "POST", headers: { "content-type": "application/json" },
@@ -211,7 +211,7 @@ export default function HomePage() {
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      URL.revokeObjectURL(objectUrl);
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
       setExportMessage(t.exportReady);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t.error);
