@@ -11,6 +11,7 @@ type Book = {
   description: string;
   language: string;
   status: string;
+  ai_processing_policy: "device_only" | "trusted_server" | "hybrid";
   revision_number: number;
   updated_at: string;
 };
@@ -35,6 +36,8 @@ const copy = {
     notes: "Notes & ideas", newNote: "Add note", noteTitle: "Note title", noteBody: "Capture an idea…",
     collaborators: "Collaborators", addCollaborator: "Add collaborator", identity: "Username or email",
     standaloneNotes: "Quick notes",
+    aiPolicy: "AI privacy", deviceOnly: "Device only", trustedServer: "Trusted server", hybrid: "Hybrid",
+    aiPolicyNotice: "Trusted server mode sends this manuscript to your StoryLoom AI server for processing.",
     role: "Role", editor: "Editor", commenter: "Commenter", reader: "Reader", remove: "Remove",
   },
   fa: {
@@ -51,6 +54,8 @@ const copy = {
     notes: "یادداشت‌ها و ایده‌ها", newNote: "افزودن یادداشت", noteTitle: "عنوان یادداشت", noteBody: "ایده‌ای را ثبت کنید…",
     collaborators: "همکاران", addCollaborator: "افزودن همکار", identity: "نام کاربری یا ایمیل",
     standaloneNotes: "یادداشت‌های مستقل",
+    aiPolicy: "حریم خصوصی هوش مصنوعی", deviceOnly: "فقط دستگاه", trustedServer: "سرور مورد اعتماد", hybrid: "ترکیبی",
+    aiPolicyNotice: "در حالت سرور مورد اعتماد، متن این کتاب برای پردازش به سرور هوش مصنوعی StoryLoom ارسال می‌شود.",
     role: "نقش", editor: "ویرایشگر", commenter: "نظر‌دهنده", reader: "خواننده", remove: "حذف",
   },
 };
@@ -175,6 +180,22 @@ export default function HomePage() {
       setBooks((previous) => [book, ...previous]);
       setSelected(book);
       setBookTitle("");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t.error); }
+    finally { setBusy(false); }
+  }
+
+  async function updateAiPolicy(policy: Book["ai_processing_policy"]) {
+    if (!selected || selected.ai_processing_policy === policy) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`/api/books/${selected.id}`, {
+        method: "PATCH", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ai_processing_policy: policy, expected_revision: selected.revision_number }),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      const updated = await response.json() as Book;
+      setSelected(updated);
+      setBooks((previous) => previous.map((item) => item.id === updated.id ? updated : item));
     } catch (reason) { setError(reason instanceof Error ? reason.message : t.error); }
     finally { setBusy(false); }
   }
@@ -346,9 +367,19 @@ export default function HomePage() {
                 <span className="panel-kicker">{selected.language.toUpperCase()} · {selected.status.toUpperCase()}</span>
                 <h2>{selectedChapter ? selectedChapter.title : selected.title}</h2>
                 <p>{t.revision} {selectedChapter?.revision_number ?? selected.revision_number} · {new Date(selected.updated_at).toLocaleDateString(locale === "fa" ? "fa-IR" : "en-US")}</p>
+                <div className="ai-policy-control">
+                  <label>{t.aiPolicy}
+                    <select value={selected.ai_processing_policy} disabled={busy} onChange={(event) => void updateAiPolicy(event.target.value as Book["ai_processing_policy"])}>
+                      <option value="device_only">{t.deviceOnly}</option>
+                      <option value="trusted_server">{t.trustedServer}</option>
+                      <option value="hybrid">{t.hybrid}</option>
+                    </select>
+                  </label>
+                  {selected.ai_processing_policy !== "device_only" && <small>{t.aiPolicyNotice}</small>}
+                </div>
               </div>
               {selectedChapter ? (
-                <ChapterEditor key={selectedChapter.id} chapter={selectedChapter} locale={locale} userId={user.id} onSaved={handleChapterSaved}/>
+                <ChapterEditor key={selectedChapter.id} chapter={selectedChapter} locale={locale} userId={user.id} aiEnabled={selected.ai_processing_policy !== "device_only"} onSaved={handleChapterSaved}/>
               ) : (
                 <div className="workspace-grid">
                   <section className="workspace-card">
