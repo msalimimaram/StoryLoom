@@ -80,7 +80,9 @@ class NoteSerializer(serializers.ModelSerializer):
 
 
 class WorkflowStageSerializer(serializers.ModelSerializer):
+    book = serializers.UUIDField(source="book_id", read_only=True)
+
     class Meta:
         model = WorkflowStage
-        fields = ["id", "key", "title", "position", "status", "notes", "updated_at"]
-        read_only_fields = ["id", "key", "title", "position", "updated_at"]
+        fields = ["id", "book", "key", "title", "position", "status", "notes", "updated_at"]
+        read_only_fields = ["id", "book", "key", "title", "position", "updated_at"]
