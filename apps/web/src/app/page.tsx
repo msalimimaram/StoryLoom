@@ -19,6 +19,7 @@ type Chapter = EditableChapter & { summary?: string };
 type Stage = { id: string; book: string; key: string; title: string; position: number; status: string; notes: string };
 type Note = { id: string; book: string | null; chapter: string | null; title: string; body: string; pinned: boolean; updated_at: string };
 type Member = { id: string; username: string; email: string; role: "editor" | "commenter" | "reader" };
+type Publication = { id: string; slug: string; title: string; access_type: "free" | "paid" | "subscription"; price_minor: number; currency: string; is_listed: boolean };
 type User = { id: number; username: string; email: string };
 
 const copy = {
@@ -39,6 +40,7 @@ const copy = {
     aiPolicy: "AI privacy", deviceOnly: "Device only", trustedServer: "Trusted server", hybrid: "Hybrid",
     aiPolicyNotice: "Trusted server mode sends this manuscript to your StoryLoom AI server for processing.",
     exportBook: "Export book", exporting: "Preparing…", exportReady: "Export ready", explore: "Explore books",
+    publishing: "Public publishing", publicSlug: "Public URL slug", accessType: "Access", freeAccess: "Free", paidAccess: "Paid", subscriptionAccess: "Subscription", price: "Price", publish: "Publish / update", unpublish: "Unpublish", publicPage: "Open public page",
     role: "Role", editor: "Editor", commenter: "Commenter", reader: "Reader", remove: "Remove",
   },
   fa: {
@@ -58,6 +60,7 @@ const copy = {
     aiPolicy: "حریم خصوصی هوش مصنوعی", deviceOnly: "فقط دستگاه", trustedServer: "سرور مورد اعتماد", hybrid: "ترکیبی",
     aiPolicyNotice: "در حالت سرور مورد اعتماد، متن این کتاب برای پردازش به سرور هوش مصنوعی StoryLoom ارسال می‌شود.",
     exportBook: "خروجی کتاب", exporting: "در حال آماده‌سازی…", exportReady: "فایل آماده شد", explore: "کاوش کتاب‌ها",
+    publishing: "انتشار عمومی", publicSlug: "نشانی عمومی", accessType: "نوع دسترسی", freeAccess: "رایگان", paidAccess: "پولی", subscriptionAccess: "اشتراکی", price: "قیمت", publish: "انتشار / به‌روزرسانی", unpublish: "لغو انتشار", publicPage: "مشاهده صفحه عمومی",
     role: "نقش", editor: "ویرایشگر", commenter: "نظر‌دهنده", reader: "خواننده", remove: "حذف",
   },
 };
@@ -81,6 +84,13 @@ export default function HomePage() {
   const [exportFormat, setExportFormat] = useState<"md" | "docx" | "pdf" | "epub">("epub");
   const [exportBusy, setExportBusy] = useState(false);
   const [exportMessage, setExportMessage] = useState("");
+  const [publication, setPublication] = useState<Publication | null>(null);
+  const [publicationSlug, setPublicationSlug] = useState("");
+  const [publicationAccess, setPublicationAccess] = useState<"free" | "paid" | "subscription">("free");
+  const [publicationPrice, setPublicationPrice] = useState("4.99");
+  const [publicationCurrency, setPublicationCurrency] = useState("EUR");
+  const [publicationBusy, setPublicationBusy] = useState(false);
+  const [publicationMessage, setPublicationMessage] = useState("");
   const [noteTitle, setNoteTitle] = useState("");
   const [noteBody, setNoteBody] = useState("");
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -125,12 +135,25 @@ export default function HomePage() {
       fetch("/api/workflow-stages", { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
       fetch("/api/notes", { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
       fetch(`/api/books/${selectedBookId}/members`, { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
-    ]).then(([allChapters, allStages, allNotes, allMembers]) => {
+      fetch(`/api/books/${selectedBookId}/publication`, { cache: "no-store" }).then((r) => r.ok ? r.json() : null),
+    ]).then(([allChapters, allStages, allNotes, allMembers, currentPublication]) => {
       setChapters((allChapters as Chapter[]).filter((item) => item.book === selectedBookId));
       setStages((allStages as Stage[]).filter((item) => item.book === selectedBookId));
       setNotes((allNotes as Note[]).filter((item) => item.book === selectedBookId));
       setStandaloneNotes((allNotes as Note[]).filter((item) => !item.book));
       setMembers(allMembers as Member[]);
+      setPublication(currentPublication as Publication | null);
+      if (currentPublication) {
+        setPublicationSlug((currentPublication as Publication).slug);
+        setPublicationAccess((currentPublication as Publication).access_type);
+        setPublicationPrice(((currentPublication as Publication).price_minor / 100).toFixed(2));
+        setPublicationCurrency((currentPublication as Publication).currency);
+      } else {
+        setPublicationSlug("");
+        setPublicationAccess("free");
+        setPublicationPrice("4.99");
+        setPublicationCurrency("EUR");
+      }
     }).catch(() => setError(t.error));
   }, [selectedBookId, t.error]);
 
@@ -189,6 +212,52 @@ export default function HomePage() {
       setBookTitle("");
     } catch (reason) { setError(reason instanceof Error ? reason.message : t.error); }
     finally { setBusy(false); }
+  }
+
+  async function refreshSelectedBook() {
+    if (!selected) return;
+    const response = await fetch(`/api/books/${selected.id}`, { cache: "no-store" });
+    if (response.ok) {
+      const updated = await response.json() as Book;
+      setSelected(updated);
+      setBooks((previous) => previous.map((item) => item.id === updated.id ? updated : item));
+    }
+  }
+
+  async function publishSelectedBook() {
+    if (!selected) return;
+    setPublicationBusy(true); setPublicationMessage(""); setError("");
+    try {
+      const response = await fetch(`/api/books/${selected.id}/publish`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          slug: publicationSlug,
+          access_type: publicationAccess,
+          price_minor: publicationAccess === "free" ? 0 : Math.round(Number(publicationPrice) * 100),
+          currency: publicationCurrency,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || t.error);
+      setPublication(result as Publication);
+      await refreshSelectedBook();
+      setPublicationMessage(t.exportReady);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t.error); }
+    finally { setPublicationBusy(false); }
+  }
+
+  async function unpublishSelectedBook() {
+    if (!selected) return;
+    setPublicationBusy(true); setPublicationMessage(""); setError("");
+    try {
+      const response = await fetch(`/api/books/${selected.id}/unpublish`, { method: "POST" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || t.error);
+      setPublication(result as Publication);
+      await refreshSelectedBook();
+      setPublicationMessage(t.exportReady);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t.error); }
+    finally { setPublicationBusy(false); }
   }
 
   async function exportBook() {
@@ -413,6 +482,25 @@ export default function HomePage() {
                     {exportMessage && <small>{exportMessage}</small>}
                   </div>}
                 </div>
+                {selected.owner_id === user.id && <section className="publication-settings">
+                  <div className="card-heading"><h3>{t.publishing}</h3><span>{publication?.is_listed ? "PUBLIC" : "PRIVATE"}</span></div>
+                  <label>{t.publicSlug}<input value={publicationSlug} onChange={(event) => setPublicationSlug(event.target.value)} placeholder="my-book-title" /></label>
+                  <div className="publication-settings-row">
+                    <label>{t.accessType}
+                      <select value={publicationAccess} onChange={(event) => setPublicationAccess(event.target.value as typeof publicationAccess)}>
+                        <option value="free">{t.freeAccess}</option><option value="paid">{t.paidAccess}</option><option value="subscription">{t.subscriptionAccess}</option>
+                      </select>
+                    </label>
+                    {publicationAccess !== "free" && <label>{t.price}<input type="number" min="0.01" step="0.01" value={publicationPrice} onChange={(event) => setPublicationPrice(event.target.value)}/></label>}
+                    <label>Currency<input maxLength={3} value={publicationCurrency} onChange={(event) => setPublicationCurrency(event.target.value.toUpperCase())}/></label>
+                  </div>
+                  <div className="publication-settings-actions">
+                    <button className="solid-button" onClick={() => void publishSelectedBook()} disabled={publicationBusy || !publicationSlug.trim()}>{publicationBusy ? t.exporting : t.publish}</button>
+                    {publication?.is_listed && <button className="history-button" onClick={() => void unpublishSelectedBook()} disabled={publicationBusy}>{t.unpublish}</button>}
+                    {publication?.is_listed && <a className="publication-public-link" href={`/publications/${publication.slug}`} target="_blank" rel="noreferrer">{t.publicPage} ↗</a>}
+                    {publicationMessage && <small>{publicationMessage}</small>}
+                  </div>
+                </section>}
                 <div className="ai-policy-control">
                   <label>{t.aiPolicy}
                     <select value={selected.ai_processing_policy} disabled={busy || selected.owner_id !== user.id} onChange={(event) => void updateAiPolicy(event.target.value as Book["ai_processing_policy"])}>
