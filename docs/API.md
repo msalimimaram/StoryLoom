@@ -101,6 +101,7 @@ Export artifacts record the book revision and each chapter revision used to rend
 
 ## Public publishing and access
 
+- `GET /books/{id}/publication/` — retrieve the publication settings associated with an owned/shared book.
 - `POST /books/{id}/publish/` — publish a book with a unique URL slug, `access_type` (`free`, `paid`, `subscription`), `price_minor`, and three-letter currency code. Only the book owner can publish.
 - `POST /books/{id}/unpublish/` — remove the public listing; existing publication metadata is retained.
 - `GET /publications/` — discover listed publications.
