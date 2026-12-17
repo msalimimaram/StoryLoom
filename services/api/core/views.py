@@ -19,7 +19,7 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .models import AIProposal, AIReport, Asset, AuditEvent, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Note, WorkflowStage
+from .models import AIProposal, AIReport, Asset, AuditEvent, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Comment, Note, WorkflowStage
 from .permissions import BookAccessPermission, ChapterAccessPermission
 from .serializers import (
     AIProposalSerializer,
