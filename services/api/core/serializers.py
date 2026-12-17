@@ -138,11 +138,24 @@ class AssetSerializer(serializers.ModelSerializer):
         extension = Path(uploaded.name).suffix.lower()
         if extension not in allowed_extensions:
             raise serializers.ValidationError("This file extension is not supported.")
+        if uploaded.size == 0:
+            raise serializers.ValidationError("Empty files cannot be uploaded.")
         if uploaded.size > 100 * 1024 * 1024:
             raise serializers.ValidationError("Files must be 100 MB or smaller.")
         return uploaded
 
     def validate(self, attrs):
+        uploaded = attrs.get("file")
+        kind = attrs.get("kind", Asset.Kind.OTHER)
+        extension = Path(uploaded.name).suffix.lower() if uploaded else ""
+        kind_extensions = {
+            Asset.Kind.IMAGE: {".png", ".jpg", ".jpeg", ".webp", ".gif"},
+            Asset.Kind.AUDIO: {".mp3", ".wav", ".ogg", ".m4a"},
+            Asset.Kind.VIDEO: {".mp4", ".webm"},
+            Asset.Kind.DOCUMENT: {".pdf", ".txt", ".md", ".csv"},
+        }
+        if kind in kind_extensions and extension not in kind_extensions[kind]:
+            raise serializers.ValidationError({"file": "The file extension does not match the selected asset type."})
         book = attrs.get("book")
         chapter = attrs.get("chapter")
         if chapter and book and chapter.book_id != book.id:
@@ -158,7 +171,7 @@ class AssetSerializer(serializers.ModelSerializer):
             digest.update(chunk)
         uploaded.seek(0)
         validated_data["original_filename"] = Path(uploaded.name).name[:255]
-        validated_data["content_type"] = uploaded.content_type or mimetypes.guess_type(uploaded.name)[0] or "application/octet-stream"
+        validated_data["content_type"] = mimetypes.guess_type(uploaded.name)[0] or uploaded.content_type or "application/octet-stream"
         validated_data["file_size"] = uploaded.size
         validated_data["checksum"] = digest.hexdigest()
         return super().create(validated_data)
