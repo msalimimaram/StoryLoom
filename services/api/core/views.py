@@ -6,10 +6,12 @@ from datetime import timedelta
 import httpx
 
 from django.contrib.auth import get_user_model
+from django.core.files.base import ContentFile
 from django.db import transaction
 from django.db.models import Q
 from django.http import FileResponse, JsonResponse, StreamingHttpResponse
 from django.utils import timezone
+from django.utils.text import slugify
 from django.utils.http import content_disposition_header
 from django.views.decorators.http import require_GET
 from rest_framework import mixins, status, viewsets
@@ -20,8 +22,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 
-from .models import AIProposal, AIReport, Asset, AuditEvent, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Comment, Note, WorkflowStage
+from .models import AIProposal, AIReport, Asset, AuditEvent, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Comment, ExportArtifact, Note, WorkflowStage
 from .permissions import BookAccessPermission, ChapterAccessPermission
+from .exporters import asset_map, render_export
 from .serializers import (
     AIProposalSerializer,
     AIReportSerializer,
@@ -32,6 +35,7 @@ from .serializers import (
     ChapterRevisionSerializer,
     ChapterSerializer,
     CommentSerializer,
+    ExportArtifactSerializer,
     NoteSerializer,
     WorkflowStageSerializer,
 )
@@ -368,6 +372,64 @@ class BookViewSet(viewsets.ModelViewSet):
             metadata={"report_id": str(report.id), "scope": scope, "source_manifest": manifest},
         )
         return Response(AIReportSerializer(report).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["get", "post"], url_path="exports")
+    def exports(self, request, pk=None):
+        book = self.get_object()
+        if request.method == "GET":
+            artifacts = book.exports.all()
+            return Response(ExportArtifactSerializer(artifacts, many=True).data)
+        file_format = request.data.get("format")
+        if file_format not in {"md", "docx", "pdf", "epub"}:
+            raise ValidationError({"format": "Choose md, docx, pdf, or epub."})
+        assets = asset_map(book)
+        payload, content_type, extension = render_export(book, file_format, assets)
+        chapter_manifest = [
+            {"chapter_id": str(chapter.id), "revision": chapter.revision_number}
+            for chapter in book.chapters.all()
+        ]
+        manifest = {
+            "book_id": str(book.id),
+            "book_revision": book.revision_number,
+            "chapters": chapter_manifest,
+        }
+        base_name = slugify(book.title)[:72] or "storyloom-book"
+        filename = f"{base_name}.{extension}"
+        artifact = ExportArtifact(
+            book=book,
+            owner=request.user,
+            file_format=file_format,
+            source_manifest=manifest,
+            original_filename=filename,
+            content_type=content_type,
+            file_size=len(payload),
+            checksum=hashlib.sha256(payload).hexdigest(),
+        )
+        artifact.file.save(filename, ContentFile(payload), save=False)
+        artifact.save()
+        AuditEvent.objects.create(
+            actor=request.user,
+            book=book,
+            event_type="book.exported",
+            metadata={"export_id": str(artifact.id), "format": file_format, "source_manifest": manifest},
+        )
+        return Response(ExportArtifactSerializer(artifact).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["get"], url_path=r"exports/(?P<artifact_id>[^/.]+)/download")
+    def download_export(self, request, pk=None, artifact_id=None):
+        book = self.get_object()
+        artifact = book.exports.filter(pk=artifact_id).first()
+        if artifact is None:
+            raise NotFound("Export artifact not found.")
+        response = FileResponse(
+            artifact.file.open("rb"),
+            as_attachment=True,
+            filename=artifact.original_filename,
+            content_type=artifact.content_type,
+        )
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Cache-Control"] = "private, no-store"
+        return response
 
     @action(detail=True, methods=["get"], url_path="ai/reports")
     def ai_reports(self, request, pk=None):
