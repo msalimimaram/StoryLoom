@@ -71,6 +71,7 @@ export default function PublicationPage() {
           <p className="publication-byline">By {publication.author_username}</p>
           <p>{publication.description}</p>
           <span className="publication-access">{publication.access_type === "free" ? "Open access" : publication.access_type === "paid" ? "Paid edition" : "Subscription access"}</span>
+          {publication.price_minor > 0 && <span className="publication-price">{new Intl.NumberFormat(undefined, { style: "currency", currency: publication.currency }).format(publication.price_minor / 100)}</span>}
         </header>
         {publication.locked ? (
           <section className="locked-preview">
