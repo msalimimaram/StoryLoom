@@ -21,6 +21,7 @@ Registration accepts `username`, `email`, and `password`. Passwords are validate
 - `POST /books/` — create a private book. The API creates the initial immutable revision and nine writing workflow stages.
 - `GET /books/{id}/` — retrieve a book.
 - `PATCH /books/{id}/` or `PUT /books/{id}/` — update metadata/document.
+- `GET /books/{id}/integrity/` — verify the revision hash chain.
 
 Every update must include `expected_revision`. A stale revision returns HTTP 409; clients must reload and reconcile rather than silently overwrite another writer's work.
 
