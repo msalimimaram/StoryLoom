@@ -38,8 +38,8 @@ class BookSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Book
-        fields = ["id", "title", "description", "language", "status", "document", "revision_number", "expected_revision", "created_at", "updated_at"]
-        read_only_fields = ["id", "revision_number", "created_at", "updated_at"]
+        fields = ["id", "owner_id", "title", "description", "language", "status", "document", "revision_number", "expected_revision", "created_at", "updated_at"]
+        read_only_fields = ["id", "owner_id", "revision_number", "created_at", "updated_at"]
 
     def validate_document(self, value):
         if not isinstance(value, dict):
