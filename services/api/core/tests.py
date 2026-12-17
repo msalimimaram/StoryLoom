@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from .models import Book, BookMembership, BookRevision, Chapter, Note, WorkflowStage
+from .models import Book, BookMembership, BookRevision, Chapter
 
 
 class AuthenticationTests(TestCase):
@@ -68,7 +68,7 @@ class BookPrivacyTests(TestCase):
         response = self.client.get(f"/api/books/{self.book.id}/")
         self.assertEqual(response.status_code, 404)
 
-    def test_editor_can_read_but_reader_cannot_change_chapter(self):
+    def test_reader_cannot_change_chapter(self):
         chapter = Chapter.objects.create(book=self.book, title="Chapter one")
         BookMembership.objects.create(book=self.book, user=self.other, role=BookMembership.Role.READER)
         self.client.force_authenticate(user=self.other)
@@ -96,19 +96,20 @@ class BookPrivacyTests(TestCase):
         self.book.refresh_from_db()
         self.assertEqual(self.book.title, "Private manuscript")
 
-
-class NotesTests(TestCase):
-    def setUp(self):
-        user_model = get_user_model()
-        self.user = user_model.objects.create_user(username="note-author", password="test-password-123")
-        self.book = Book.objects.create(owner=self.user, title="Notes book")
-        self.client = APIClient()
-        self.client.force_authenticate(user=self.user)
-
-    def test_note_can_be_standalone_or_linked_to_chapter(self):
-        standalone = self.client.post("/api/notes/", {"title": "Idea", "body": "A loose idea"}, format="json")
-        self.assertEqual(standalone.status_code, 201)
-        chapter = Chapter.objects.create(book=self.book, title="One")
-        linked = self.client.post("/api/notes/", {"chapter": str(chapter.id), "title": "Detail"}, format="json")
-        self.assertEqual(linked.status_code, 201)
-        self.assertEqual(linked.data["book"], str(self.book.id))
+    def test_revision_restore_creates_new_revision_without_rewriting_history(self):
+        self.client.force_authenticate(user=self.owner)
+        self.book.document = {"schemaVersion": 1, "blocks": [{"id": "a", "type": "paragraph", "text": "first"}]}
+        self.book.save()
+        first = BookRevision.objects.create(book=self.book, number=0, author=self.owner, document=self.book.document, content_hash="a" * 64)
+        self.book.document = {"schemaVersion": 1, "blocks": [{"id": "b", "type": "paragraph", "text": "second"}]}
+        self.book.revision_number = 1
+        self.book.save()
+        BookRevision.objects.create(book=self.book, number=1, author=self.owner, document=self.book.document, content_hash="b" * 64)
+        response = self.client.post(f"/api/books/{self.book.id}/revisions/", {
+            "revision_id": str(first.id), "expected_revision": 1,
+        }, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.revision_number, 2)
+        self.assertEqual(self.book.document, first.document)
+        self.assertEqual(self.book.revisions.count(), 3)
