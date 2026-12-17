@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from .models import Book, BookMembership, BookRevision, Chapter
+from .models import Book, BookMembership, BookRevision, Chapter, ChapterRevision
 
 
 class AuthenticationTests(TestCase):
@@ -74,7 +74,9 @@ class BookPrivacyTests(TestCase):
         self.client.force_authenticate(user=self.other)
         read_response = self.client.get(f"/api/chapters/{chapter.id}/")
         self.assertEqual(read_response.status_code, 200)
-        update_response = self.client.patch(f"/api/chapters/{chapter.id}/", {"title": "Tampered"}, format="json")
+        update_response = self.client.patch(f"/api/chapters/{chapter.id}/", {
+            "title": "Tampered", "expected_revision": 0,
+        }, format="json")
         self.assertEqual(update_response.status_code, 403)
 
     def test_book_create_bootstraps_workflow_and_revision(self):
@@ -134,3 +136,40 @@ class BookPrivacyTests(TestCase):
         self.client.force_authenticate(user=self.other)
         denied = self.client.get(f"/api/books/{self.book.id}/")
         self.assertEqual(denied.status_code, 404)
+
+    def test_chapter_updates_create_immutable_revisions_and_detect_stale_writes(self):
+        self.client.force_authenticate(user=self.owner)
+        created = self.client.post("/api/chapters/", {
+            "book": str(self.book.id), "title": "Chapter one", "position": 0,
+        }, format="json")
+        self.assertEqual(created.status_code, 201)
+        chapter_id = created.data["id"]
+        self.assertEqual(ChapterRevision.objects.filter(chapter_id=chapter_id).count(), 1)
+        updated = self.client.patch(f"/api/chapters/{chapter_id}/", {
+            "title": "Updated chapter", "expected_revision": 0,
+        }, format="json")
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.data["revision_number"], 1)
+        stale = self.client.patch(f"/api/chapters/{chapter_id}/", {
+            "title": "Stale edit", "expected_revision": 0,
+        }, format="json")
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual(ChapterRevision.objects.filter(chapter_id=chapter_id).count(), 2)
+
+    def test_chapter_revision_restore_creates_new_revision(self):
+        self.client.force_authenticate(user=self.owner)
+        chapter = Chapter.objects.create(book=self.book, title="Restore chapter")
+        first_document = {"schemaVersion": 1, "blocks": [{"id": "a", "type": "paragraph", "text": "old"}]}
+        first = ChapterRevision.objects.create(chapter=chapter, number=0, author=self.owner, document=first_document, content_hash="a" * 64)
+        chapter.document = {"schemaVersion": 1, "blocks": [{"id": "b", "type": "paragraph", "text": "new"}]}
+        chapter.revision_number = 1
+        chapter.save()
+        ChapterRevision.objects.create(chapter=chapter, number=1, author=self.owner, document=chapter.document, content_hash="b" * 64)
+        response = self.client.post(f"/api/chapters/{chapter.id}/revisions/", {
+            "revision_id": str(first.id), "expected_revision": 1,
+        }, format="json")
+        self.assertEqual(response.status_code, 200)
+        chapter.refresh_from_db()
+        self.assertEqual(chapter.revision_number, 2)
+        self.assertEqual(chapter.document, first_document)
+        self.assertEqual(chapter.revisions.count(), 3)
