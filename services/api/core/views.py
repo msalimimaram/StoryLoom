@@ -208,6 +208,7 @@ class ChapterViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("You do not have permission to add chapters to this book.")
         chapter = serializer.save(book=book)
         self._record_revision(chapter)
+        Book.objects.filter(pk=book.pk).update(updated_at=chapter.updated_at)
         AuditEvent.objects.create(actor=self.request.user, book=book, event_type="chapter.created", metadata={"chapter_id": str(chapter.id)})
 
     @transaction.atomic
@@ -219,6 +220,7 @@ class ChapterViewSet(viewsets.ModelViewSet):
         serializer.instance = chapter
         updated = serializer.save(revision_number=chapter.revision_number + 1)
         self._record_revision(updated)
+        Book.objects.filter(pk=updated.book_id).update(updated_at=updated.updated_at)
         AuditEvent.objects.create(
             actor=self.request.user,
             book=updated.book,
