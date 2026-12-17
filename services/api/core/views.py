@@ -5,8 +5,9 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Q
-from django.http import FileResponse, JsonResponse
+from django.http import FileResponse, JsonResponse, StreamingHttpResponse
 from django.utils import timezone
+from django.utils.http import content_disposition_header
 from django.views.decorators.http import require_GET
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
@@ -377,12 +378,63 @@ class AssetViewSet(viewsets.ModelViewSet):
     def download(self, request, pk=None):
         asset = self.get_object()
         is_safe_inline = asset.kind in {Asset.Kind.IMAGE, Asset.Kind.AUDIO, Asset.Kind.VIDEO}
-        response = FileResponse(
-            asset.file.open("rb"),
-            as_attachment=not is_safe_inline,
-            filename=asset.original_filename,
-            content_type=asset.content_type,
-        )
+        disposition = content_disposition_header(not is_safe_inline, asset.original_filename)
+        range_header = request.headers.get("Range")
+        if range_header:
+            file_obj = asset.file.open("rb")
+            size = asset.file_size
+            try:
+                unit, value = range_header.split("=", 1)
+                if unit != "bytes" or "," in value:
+                    raise ValueError
+                start_text, end_text = value.split("-", 1)
+                if not start_text:
+                    suffix_length = int(end_text)
+                    if suffix_length <= 0:
+                        raise ValueError
+                    start = max(size - suffix_length, 0)
+                    end = size - 1
+                else:
+                    start = int(start_text)
+                    end = int(end_text) if end_text else size - 1
+                if start < 0 or end < start or start >= size:
+                    raise ValueError
+                end = min(end, size - 1)
+            except (ValueError, TypeError):
+                file_obj.close()
+                response = Response(status=416)
+                response["Content-Range"] = f"bytes */{size}"
+                response["Accept-Ranges"] = "bytes"
+                return response
+
+            length = end - start + 1
+            file_obj.seek(start)
+
+            def stream_range():
+                remaining = length
+                try:
+                    while remaining:
+                        chunk = file_obj.read(min(64 * 1024, remaining))
+                        if not chunk:
+                            break
+                        remaining -= len(chunk)
+                        yield chunk
+                finally:
+                    file_obj.close()
+
+            response = StreamingHttpResponse(stream_range(), status=206, content_type=asset.content_type)
+            response["Content-Range"] = f"bytes {start}-{end}/{size}"
+            response["Content-Length"] = str(length)
+        else:
+            response = FileResponse(
+                asset.file.open("rb"),
+                as_attachment=not is_safe_inline,
+                filename=asset.original_filename,
+                content_type=asset.content_type,
+            )
+        if disposition:
+            response["Content-Disposition"] = disposition
+        response["Accept-Ranges"] = "bytes"
         response["X-Content-Type-Options"] = "nosniff"
         response["Cache-Control"] = "private, no-store"
         return response
