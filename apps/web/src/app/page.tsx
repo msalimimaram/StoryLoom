@@ -241,7 +241,7 @@ export default function HomePage() {
                 <p>{t.revision} {selectedChapter?.revision_number ?? selected.revision_number} · {new Date(selected.updated_at).toLocaleDateString(locale === "fa" ? "fa-IR" : "en-US")}</p>
               </div>
               {selectedChapter ? (
-                <ChapterEditor key={selectedChapter.id} chapter={selectedChapter} locale={locale} onSaved={handleChapterSaved}/>
+                <ChapterEditor key={selectedChapter.id} chapter={selectedChapter} locale={locale} userId={user.id} onSaved={handleChapterSaved}/>
               ) : (
                 <div className="workspace-grid">
                   <section className="workspace-card">
