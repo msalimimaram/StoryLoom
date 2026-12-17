@@ -90,7 +90,7 @@ class BookViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("Only the book owner can delete this book.")
         instance.delete()
 
-    @action(detail=True, methods=["get", "post"], url_path="integrity")
+    @action(detail=True, methods=["get"], url_path="integrity")
     def integrity(self, request, pk=None):
         book = self.get_object()
         previous_hash = ""
