@@ -57,6 +57,6 @@ See [API contracts](docs/API.md), [Product Requirements](docs/PRD.md), [Architec
 
 ## Important limitations
 
-This is an actively developed foundation, not a production-ready publishing platform yet. Rich drawing tools and full rich-media layout controls, real-time concurrent editing, export rendering, AI user interface integration, model/hardware tuning, payments, email verification, password recovery, and production deployment hardening remain future implementation work. The development Docker configuration is not suitable for public production use as-is.
+This is an actively developed foundation, not a production-ready publishing platform yet. Rich drawing tools and full rich-media layout controls, real-time concurrent editing, export rendering, AI report comparison UI, model/hardware tuning, payments, email verification, password recovery, and production deployment hardening remain future implementation work. The development Docker configuration is not suitable for public production use as-is.
 
 No license has been selected yet. Until a license is added, all rights remain with the copyright holder.
