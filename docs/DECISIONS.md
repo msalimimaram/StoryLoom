@@ -36,6 +36,7 @@ Decisions below capture the agreed direction and initial engineering defaults.
 | D-030 | The first rich-content editor uses structured blocks, private media assets, KaTeX formulas, tabular tables, and JSON bar-chart previews. | Accepted |
 | D-031 | Public free/paid/subscription publication metadata is separate from private book workspaces; content and media access are both entitlement-checked. | Accepted |
 | D-032 | Paid checkout and payouts are not simulated; entitlements can be granted administratively until a payment provider and legal jurisdiction are selected. | Accepted |
+| D-033 | The Flutter client stores session tokens and account-scoped recovery drafts using platform secure storage; this is device-at-rest protection, not end-to-end encryption. | Accepted |
 
 ## Operational constraints
 
