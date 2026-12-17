@@ -1,6 +1,9 @@
 import hashlib
 import mimetypes
+import warnings
 from pathlib import Path
+
+from PIL import Image as PILImage
 
 from django.contrib.auth import get_user_model, password_validation
 from rest_framework import serializers
@@ -235,6 +238,21 @@ class AssetSerializer(serializers.ModelSerializer):
             header.startswith(b"ID3") or (len(header) > 1 and header[0] == 0xFF and header[1] & 0xE0 == 0xE0)
         ):
             raise serializers.ValidationError("The file contents do not look like MP3 audio.")
+        if extension in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("error", PILImage.DecompressionBombWarning)
+                    image = PILImage.open(uploaded)
+                    width, height = image.size
+                    if width * height > 40_000_000:
+                        raise serializers.ValidationError("Images may not exceed 40 megapixels.")
+                    image.verify()
+            except serializers.ValidationError:
+                raise
+            except (OSError, PILImage.UnidentifiedImageError, PILImage.DecompressionBombError, PILImage.DecompressionBombWarning):
+                raise serializers.ValidationError("The image file is invalid or unsafe.")
+            finally:
+                uploaded.seek(0)
         return uploaded
 
     def validate(self, attrs):
