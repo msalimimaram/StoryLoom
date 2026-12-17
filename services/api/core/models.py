@@ -19,7 +19,7 @@ class Book(models.Model):
     title = models.CharField(max_length=240)
     description = models.TextField(blank=True)
     language = models.CharField(max_length=12, default="en")
-    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PRIVATE)
+    status = models.CharField(max_length=16, choices=Status.choices, default="private")
     document = models.JSONField(default=empty_document)
     revision_number = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -42,7 +42,7 @@ class BookMembership(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name="memberships")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="book_memberships")
-    role = models.CharField(max_length=16, choices=Role.choices, default=Role.READER)
+    role = models.CharField(max_length=16, choices=Role.choices, default="reader")
     invited_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="book_invitations_sent")
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -57,6 +57,7 @@ class Chapter(models.Model):
     summary = models.TextField(blank=True)
     position = models.PositiveIntegerField(default=0)
     document = models.JSONField(default=empty_document)
+    revision_number = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -117,6 +118,29 @@ class BookRevision(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError("Book revisions are immutable.")
+
+
+class ChapterRevision(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    chapter = models.ForeignKey(Chapter, on_delete=models.CASCADE, related_name="revisions")
+    number = models.PositiveIntegerField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    document = models.JSONField()
+    content_hash = models.CharField(max_length=64)
+    previous_hash = models.CharField(max_length=64, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-number"]
+        constraints = [models.UniqueConstraint(fields=["chapter", "number"], name="unique_chapter_revision_number")]
+
+    def save(self, *args, **kwargs):
+        if self.pk and ChapterRevision.objects.filter(pk=self.pk).exists():
+            raise ValueError("Chapter revisions are immutable.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Chapter revisions are immutable.")
 
 
 class AuditEvent(models.Model):
