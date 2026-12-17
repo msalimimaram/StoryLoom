@@ -42,7 +42,7 @@ const labels = {
     mediaPlaceholder: "Describe this block or attach an image, audio, or video file.",
     upload: "Attach media", uploadFailed: "Upload failed. Check the file type and size.",
     history: "Version history", restore: "Restore this version", close: "Close",
-    snapshot: "Snapshot", by: "by",
+    snapshot: "Snapshot", by: "by", draw: "Open drawing pad", clear: "Clear", useDrawing: "Use drawing",
     conflict: "A newer server version exists. Your local draft is preserved; reload and compare before continuing.",
     staleDraft: "A local draft from an older server revision was found and preserved separately. It was not applied automatically.",
     revision: "Revision",
@@ -56,7 +56,7 @@ const labels = {
     mediaPlaceholder: "توضیح بلوک را وارد کنید یا فایل تصویر، صوت یا ویدئو را پیوست کنید.",
     upload: "افزودن رسانه", uploadFailed: "بارگذاری ناموفق بود. نوع و حجم فایل را بررسی کنید.",
     history: "تاریخچه نسخه‌ها", restore: "بازیابی این نسخه", close: "بستن",
-    snapshot: "نسخه پشتیبان", by: "توسط",
+    snapshot: "نسخه پشتیبان", by: "توسط", draw: "باز کردن صفحه طراحی", clear: "پاک کردن", useDrawing: "ثبت طراحی",
     conflict: "نسخه جدیدتری روی سرور وجود دارد. پیش‌نویس محلی حفظ شده است؛ پیش از ادامه، نسخه‌ها را مقایسه کنید.",
     staleDraft: "پیش‌نویس محلی مربوط به نسخه قدیمی‌تری پیدا شد و جداگانه حفظ شده است؛ به‌صورت خودکار اعمال نشد.",
     revision: "نسخه",
@@ -79,6 +79,10 @@ export default function ChapterEditor({ chapter, locale, userId, onSaved }: Prop
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<ChapterRevision[]>([]);
   const [historyBusy, setHistoryBusy] = useState(false);
+  const [drawingBlockId, setDrawingBlockId] = useState<string | null>(null);
+  const [brushColor, setBrushColor] = useState("#252820");
+  const [brushWidth, setBrushWidth] = useState(5);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const blocksRef = useRef(blocks);
   const saveRef = useRef<() => Promise<void>>(async () => undefined);
   const draftKey = `storyloom:draft:${userId}:${chapter.id}`;
@@ -154,6 +158,16 @@ export default function ChapterEditor({ chapter, locale, userId, onSaved }: Prop
   useEffect(() => {
     saveRef.current = save;
   }, [save]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext("2d");
+    if (!context) return;
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    context.strokeStyle = brushColor;
+    context.lineWidth = brushWidth;
+  }, [brushColor, brushWidth, drawingBlockId]);
 
   useEffect(() => {
     const interval = window.setInterval(() => { void saveRef.current(); }, 60_000);
@@ -241,6 +255,26 @@ export default function ChapterEditor({ chapter, locale, userId, onSaved }: Prop
     }
   }
 
+  function saveDrawing() {
+    const canvas = canvasRef.current;
+    if (!canvas || !drawingBlockId) return;
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        setMessage(t.uploadFailed);
+        return;
+      }
+      const file = new File([blob], `storyloom-drawing-${Date.now()}.png`, { type: "image/png" });
+      void uploadAsset(drawingBlockId, "drawing", file);
+      setDrawingBlockId(null);
+    }, "image/png");
+  }
+
+  function clearDrawing() {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext("2d");
+    if (canvas && context) context.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
   function moveBlock(id: string, offset: number) {
     setBlocks((current) => {
       const index = current.findIndex((block) => block.id === id);
@@ -286,12 +320,50 @@ export default function ChapterEditor({ chapter, locale, userId, onSaved }: Prop
         <span>{t.add}</span>
         {blockTypes.map((type) => <button key={type} onClick={() => addBlock(type)}>{t[type]}</button>)}
       </div>
+      {drawingBlockId && (
+        <div className="drawing-overlay">
+          <div className="drawing-modal">
+            <div className="history-heading"><strong>{t.draw}</strong><button onClick={() => setDrawingBlockId(null)}>{t.close}</button></div>
+            <div className="drawing-tools">
+              <label>{locale === "fa" ? "رنگ قلم" : "Pen color"}<input type="color" value={brushColor} onChange={(event) => setBrushColor(event.target.value)}/></label>
+              <label>{locale === "fa" ? "ضخامت" : "Width"}<input type="range" min="1" max="24" value={brushWidth} onChange={(event) => setBrushWidth(Number(event.target.value))}/></label>
+              <button onClick={clearDrawing}>{t.clear}</button>
+              <button className="solid-button" onClick={saveDrawing}>{t.useDrawing}</button>
+            </div>
+            <canvas
+              ref={canvasRef}
+              width={1400}
+              height={700}
+              onPointerDown={(event) => {
+                const canvas = canvasRef.current;
+                const context = canvas?.getContext("2d");
+                if (!canvas || !context) return;
+                const rect = canvas.getBoundingClientRect();
+                context.beginPath();
+                context.moveTo((event.clientX - rect.left) * canvas.width / rect.width, (event.clientY - rect.top) * canvas.height / rect.height);
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={(event) => {
+                if (event.buttons !== 1) return;
+                const canvas = canvasRef.current;
+                const context = canvas?.getContext("2d");
+                if (!canvas || !context) return;
+                const rect = canvas.getBoundingClientRect();
+                context.lineTo((event.clientX - rect.left) * canvas.width / rect.width, (event.clientY - rect.top) * canvas.height / rect.height);
+                context.stroke();
+              }}
+              className="drawing-canvas"
+            />
+          </div>
+        </div>
+      )}
       <div className="document-canvas">
         {blocks.length === 0 && <p className="editor-empty">{t.placeholder}</p>}
         {blocks.map((block, index) => (
           <article className={`document-block block-${block.type}`} key={block.id}>
             <div className="block-controls">
               <span>{t[block.type]}</span>
+              {block.type === "drawing" && <button onClick={() => setDrawingBlockId(block.id)}>{t.draw}</button>}
               <button onClick={() => moveBlock(block.id, -1)} disabled={index === 0} aria-label={t.up}>↑</button>
               <button onClick={() => moveBlock(block.id, 1)} disabled={index === blocks.length - 1} aria-label={t.down}>↓</button>
               <button onClick={() => removeBlock(block.id)} aria-label={t.remove}>×</button>
