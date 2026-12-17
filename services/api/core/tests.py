@@ -55,6 +55,18 @@ class BookPrivacyTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["title"], "Private manuscript")
 
+    def test_revision_integrity_endpoint_verifies_hash_chain(self):
+        self.client.force_authenticate(user=self.owner)
+        created = self.client.post("/api/books/", {"title": "Integrity book"}, format="json")
+        book_id = created.data["id"]
+        self.client.patch(f"/api/books/{book_id}/", {
+            "title": "Updated integrity book", "expected_revision": 0,
+        }, format="json")
+        response = self.client.get(f"/api/books/{book_id}/integrity/")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["valid"])
+        self.assertEqual(response.data["revisions_checked"], 2)
+
     def test_revision_is_immutable(self):
         revision = BookRevision.objects.create(book=self.book, number=0, author=self.owner, document={}, content_hash="0" * 64)
         revision.document = {"changed": True}
