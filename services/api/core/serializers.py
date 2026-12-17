@@ -1,7 +1,7 @@
 from django.contrib.auth import get_user_model, password_validation
 from rest_framework import serializers
 
-from .models import Book, BookMembership, BookRevision, Chapter, Note, WorkflowStage
+from .models import Book, BookMembership, BookRevision, Chapter, ChapterRevision, Note, WorkflowStage
 
 User = get_user_model()
 
@@ -61,6 +61,15 @@ class BookRevisionSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class ChapterRevisionSerializer(serializers.ModelSerializer):
+    author_username = serializers.CharField(source="author.username", read_only=True)
+
+    class Meta:
+        model = ChapterRevision
+        fields = ["id", "number", "author_username", "document", "content_hash", "previous_hash", "created_at"]
+        read_only_fields = fields
+
+
 class BookMembershipSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source="user.username", read_only=True)
     email = serializers.EmailField(source="user.email", read_only=True)
@@ -72,15 +81,22 @@ class BookMembershipSerializer(serializers.ModelSerializer):
 
 
 class ChapterSerializer(serializers.ModelSerializer):
+    expected_revision = serializers.IntegerField(write_only=True, required=False, min_value=0)
+
     class Meta:
         model = Chapter
-        fields = ["id", "book", "title", "summary", "position", "document", "created_at", "updated_at"]
-        read_only_fields = ["id", "created_at", "updated_at", "book"]
+        fields = ["id", "book", "title", "summary", "position", "document", "revision_number", "expected_revision", "created_at", "updated_at"]
+        read_only_fields = ["id", "created_at", "updated_at", "book", "revision_number"]
 
     def validate_document(self, value):
         if not isinstance(value, dict) or value.get("schemaVersion") != 1 or not isinstance(value.get("blocks"), list):
             raise serializers.ValidationError("Chapter document must follow schema version 1.")
         return value
+
+    def validate(self, attrs):
+        if self.instance and "expected_revision" not in attrs:
+            raise serializers.ValidationError({"expected_revision": "This field is required when updating a chapter."})
+        return attrs
 
 
 class NoteSerializer(serializers.ModelSerializer):
