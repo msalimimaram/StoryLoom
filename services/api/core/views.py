@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import re
 from datetime import timedelta
 
 import httpx
@@ -18,11 +19,11 @@ from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import APIException, NotFound, PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 
-from .models import AIProposal, AIReport, Asset, AuditEvent, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Comment, ExportArtifact, Note, WorkflowStage
+from .models import AIProposal, AIReport, Asset, AuditEvent, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Comment, Entitlement, ExportArtifact, Note, Publication, WorkflowStage
 from .permissions import BookAccessPermission, ChapterAccessPermission
 from .exporters import asset_map, render_export
 from .serializers import (
@@ -37,6 +38,7 @@ from .serializers import (
     CommentSerializer,
     ExportArtifactSerializer,
     NoteSerializer,
+    PublicationSerializer,
     WorkflowStageSerializer,
 )
 
@@ -372,6 +374,75 @@ class BookViewSet(viewsets.ModelViewSet):
             metadata={"report_id": str(report.id), "scope": scope, "source_manifest": manifest},
         )
         return Response(AIReportSerializer(report).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="publish")
+    def publish_book(self, request, pk=None):
+        book = self.get_object()
+        if book.owner_id != request.user.id:
+            raise PermissionDenied("Only the book owner can publish this work.")
+        raw_slug = request.data.get("slug") or slugify(book.title)
+        slug = slugify(raw_slug)
+        if not slug or slug != raw_slug or len(slug) > 180:
+            raise ValidationError({"slug": "Provide a URL-safe slug of at most 180 characters."})
+        if Publication.objects.filter(slug=slug).exclude(book=book).exists():
+            raise ValidationError({"slug": "This publication address is already in use."})
+        access_type = request.data.get("access_type", Publication.AccessType.FREE)
+        if access_type not in Publication.AccessType.values:
+            raise ValidationError({"access_type": "Choose free, paid, or subscription."})
+        try:
+            price_minor = int(request.data.get("price_minor", 0))
+        except (TypeError, ValueError):
+            raise ValidationError({"price_minor": "Price must be an integer in minor currency units."})
+        if price_minor < 0 or (access_type == Publication.AccessType.FREE and price_minor != 0) or (access_type != Publication.AccessType.FREE and price_minor <= 0):
+            raise ValidationError({"price_minor": "Free works must have a zero price; paid/subscription works need a positive price."})
+        currency = str(request.data.get("currency", "USD")).upper()
+        if not re.fullmatch(r"[A-Z]{3}", currency):
+            raise ValidationError({"currency": "Currency must be a three-letter ISO code."})
+        with transaction.atomic():
+            publication, _ = Publication.objects.update_or_create(
+                book=book,
+                defaults={
+                    "owner": request.user,
+                    "slug": slug,
+                    "title": request.data.get("title") or book.title,
+                    "description": request.data.get("description", book.description),
+                    "access_type": access_type,
+                    "price_minor": price_minor,
+                    "currency": currency,
+                    "is_listed": True,
+                },
+            )
+            if book.status != Book.Status.PUBLISHED:
+                book.status = Book.Status.PUBLISHED
+                book.revision_number += 1
+                book.save(update_fields=["status", "revision_number", "updated_at"])
+                self._record_revision(book)
+            AuditEvent.objects.create(
+                actor=request.user,
+                book=book,
+                event_type="book.published",
+                metadata={"publication_id": str(publication.id), "slug": slug, "access_type": access_type},
+            )
+        return Response(PublicationSerializer(publication).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="unpublish")
+    def unpublish_book(self, request, pk=None):
+        book = self.get_object()
+        if book.owner_id != request.user.id:
+            raise PermissionDenied("Only the book owner can unpublish this work.")
+        publication = getattr(book, "publication", None)
+        if publication is None:
+            raise ValidationError({"publication": "This book has not been published."})
+        with transaction.atomic():
+            publication.is_listed = False
+            publication.save(update_fields=["is_listed", "updated_at"])
+            if book.status != Book.Status.PRIVATE:
+                book.status = Book.Status.PRIVATE
+                book.revision_number += 1
+                book.save(update_fields=["status", "revision_number", "updated_at"])
+                self._record_revision(book)
+            AuditEvent.objects.create(actor=request.user, book=book, event_type="book.unpublished")
+        return Response(PublicationSerializer(publication).data)
 
     @action(detail=True, methods=["get", "post"], url_path="exports")
     def exports(self, request, pk=None):
@@ -845,3 +916,58 @@ class WorkflowStageViewSet(
         instance = self.get_object()
         self._ensure_edit_access(instance)
         return super().partial_update(request, *args, **kwargs)
+
+
+
+class PublicPublicationViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = PublicationSerializer
+    permission_classes = [AllowAny]
+    lookup_field = "slug"
+
+    def get_queryset(self):
+        return Publication.objects.filter(
+            is_listed=True,
+            book__status=Book.Status.PUBLISHED,
+        ).select_related("book", "owner")
+
+    def retrieve(self, request, *args, **kwargs):
+        publication = self.get_object()
+        data = PublicationSerializer(publication).data
+        book = publication.book
+        has_access = publication.access_type == Publication.AccessType.FREE
+        if request.user.is_authenticated:
+            has_access = has_access or book.owner_id == request.user.id
+            if not has_access:
+                now = timezone.now()
+                has_access = Entitlement.objects.filter(
+                    publication=publication,
+                    user=request.user,
+                    starts_at__lte=now,
+                ).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now)).exists()
+        if has_access:
+            data["locked"] = False
+            data["content"] = {
+                "book_document": book.document,
+                "chapters": [
+                    {
+                        "id": str(chapter.id),
+                        "title": chapter.title,
+                        "position": chapter.position,
+                        "document": chapter.document,
+                        "revision_number": chapter.revision_number,
+                    }
+                    for chapter in book.chapters.all()
+                ],
+            }
+        else:
+            first_chapter = book.chapters.first()
+            preview_blocks = []
+            if first_chapter and isinstance(first_chapter.document, dict):
+                preview_blocks = first_chapter.document.get("blocks", [])[:2]
+            data["locked"] = True
+            data["preview"] = {
+                "description": book.description,
+                "chapter_title": first_chapter.title if first_chapter else None,
+                "sample_blocks": preview_blocks,
+            }
+        return Response(data)
