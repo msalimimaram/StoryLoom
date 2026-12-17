@@ -91,6 +91,8 @@ jobs:
         run: docker compose config --quiet
       - name: Validate optional AI Compose profile
         run: docker compose --profile ai config --quiet
+      - name: Build backend and AI containers
+        run: docker compose build api ai
 
   flutter:
     name: Flutter client analysis
