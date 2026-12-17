@@ -18,6 +18,7 @@ from rest_framework.exceptions import APIException, PermissionDenied, Validation
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 
 from .models import AIProposal, AIReport, Asset, AuditEvent, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Comment, Note, WorkflowStage
 from .permissions import BookAccessPermission, ChapterAccessPermission
@@ -59,6 +60,10 @@ class RevisionConflict(APIException):
     status_code = status.HTTP_409_CONFLICT
     default_detail = "This document has changed since you opened it. Reload and merge your edits before saving."
     default_code = "revision_conflict"
+
+
+class AIUserThrottle(UserRateThrottle):
+    scope = "ai"
 
 
 class AIServiceUnavailable(APIException):
@@ -271,7 +276,7 @@ class BookViewSet(viewsets.ModelViewSet):
                 "Server-side AI processing is disabled for this book. Change its AI processing policy explicitly first."
             )
 
-    @action(detail=True, methods=["post"], url_path="ai/suggest")
+    @action(detail=True, methods=["post"], url_path="ai/suggest", throttle_classes=[AIUserThrottle])
     def ai_suggest(self, request, pk=None):
         book = self.get_object()
         self._require_server_ai_consent(book)
@@ -308,7 +313,7 @@ class BookViewSet(viewsets.ModelViewSet):
         )
         return Response(AIProposalSerializer(proposal).data, status=status.HTTP_201_CREATED)
 
-    @action(detail=True, methods=["post"], url_path="ai/analyze")
+    @action(detail=True, methods=["post"], url_path="ai/analyze", throttle_classes=[AIUserThrottle])
     def ai_analyze(self, request, pk=None):
         book = self.get_object()
         self._require_server_ai_consent(book)
