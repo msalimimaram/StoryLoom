@@ -28,7 +28,7 @@ Only ingest sources that are public-domain, CC0, CC-BY, or explicitly licensed f
 
 ```bash
 docker compose exec ai python -m app.ingest \
-  --file /data/imports/source.txt \
+  --file /imports/source.txt \
   --title "Source title" \
   --author "Author name" \
   --license public_domain \
@@ -36,4 +36,4 @@ docker compose exec ai python -m app.ingest \
   --source-url "https://example.invalid/source"
 ```
 
-The example URL is a placeholder, not a real source. The knowledge index is retrieval-only; it does not train or fine-tune the model. User manuscripts are never added to this corpus by the service.
+The example URL is a placeholder, not a real source. Place approved source files in the local `knowledge-imports/` directory; it is mounted read-only and is not committed to the repository. The knowledge index is retrieval-only; it does not train or fine-tune the model. User manuscripts are never added to this corpus by the service.
