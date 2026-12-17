@@ -99,6 +99,16 @@ The optional local AI profile uses Ollama and open-weight models on infrastructu
 
 Export artifacts record the book revision and each chapter revision used to render the output, plus a SHA-256 checksum. Markdown, DOCX, PDF, and EPUB renderers support text, tables, chart summaries, formulas, and available media. Images are embedded in DOCX/PDF/EPUB; audio/video are linked in EPUB and referenced by filename in DOCX/PDF. PDF uses an installed DejaVu font and Arabic shaping when available. Complex print layout and full RTL typography still require further validation.
 
+## Public publishing and access
+
+- `POST /books/{id}/publish/` — publish a book with a unique URL slug, `access_type` (`free`, `paid`, `subscription`), `price_minor`, and three-letter currency code. Only the book owner can publish.
+- `POST /books/{id}/unpublish/` — remove the public listing; existing publication metadata is retained.
+- `GET /publications/` — discover listed publications.
+- `GET /publications/{slug}/` — read a free publication, or view a limited preview for a paid/subscription publication.
+- Entitlements can be granted and time-limited by an administrator in Django Admin. A valid entitlement unlocks paid content and its private media assets.
+
+The public reader enforces access at both content and media-download boundaries. Paid/subscription checkout, payment processing, refunds, tax handling, and creator payouts are not connected yet; publication pricing and entitlement enforcement are the foundation for those integrations.
+
 ## Discussion comments
 
 - `GET /comments/` — list comments in books the account can access.
