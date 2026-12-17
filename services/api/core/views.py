@@ -794,11 +794,30 @@ class AssetViewSet(viewsets.ModelViewSet):
     parser_classes = [MultiPartParser, FormParser]
     http_method_names = ["get", "post", "delete", "head", "options"]
 
+    def get_permissions(self):
+        if self.action in {"list", "retrieve", "download"}:
+            return [AllowAny()]
+        return [IsAuthenticated()]
+
     def get_queryset(self):
+        public_free = Q(
+            book__status=Book.Status.PUBLISHED,
+            book__publication__is_listed=True,
+            book__publication__access_type=Publication.AccessType.FREE,
+        )
+        user = self.request.user
+        if not user.is_authenticated:
+            return Asset.objects.filter(public_free).distinct()
+        now = timezone.now()
+        entitled = (
+            Q(book__publication__entitlements__user=user, book__publication__entitlements__starts_at__lte=now)
+            & (
+                Q(book__publication__entitlements__expires_at__isnull=True)
+                | Q(book__publication__entitlements__expires_at__gt=now)
+            )
+        )
         return Asset.objects.filter(
-            Q(owner=self.request.user)
-            | Q(book__owner=self.request.user)
-            | Q(book__memberships__user=self.request.user)
+            Q(owner=user) | Q(book__owner=user) | Q(book__memberships__user=user) | public_free | entitled
         ).distinct()
 
     def perform_create(self, serializer):
@@ -963,7 +982,10 @@ class PublicPublicationViewSet(viewsets.ReadOnlyModelViewSet):
             first_chapter = book.chapters.first()
             preview_blocks = []
             if first_chapter and isinstance(first_chapter.document, dict):
-                preview_blocks = first_chapter.document.get("blocks", [])[:2]
+                preview_blocks = [
+                    block for block in first_chapter.document.get("blocks", [])
+                    if block.get("type") in {"paragraph", "heading", "quote"}
+                ][:2]
             data["locked"] = True
             data["preview"] = {
                 "description": book.description,
