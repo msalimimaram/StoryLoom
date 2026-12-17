@@ -17,6 +17,28 @@ export type EditableChapter = {
   document: ChapterDocument;
 };
 
+type AIProposal = {
+  id: string;
+  source_revision: number;
+  status: string;
+  result: {
+    summary: string;
+    suggestions: { title: string; rationale: string; target_block_id?: string | null; proposed_text?: string | null }[];
+    proposed_document?: ChapterDocument | null;
+  };
+};
+type AIReport = {
+  id: string;
+  report: {
+    summary: string;
+    strengths: string[];
+    issues: { title?: string; description?: string; severity?: string }[];
+    continuity_flags: { title?: string; description?: string }[];
+    suggestions: string[];
+    confidence: number;
+  };
+};
+
 type ChapterRevision = {
   id: string;
   number: number;
@@ -29,6 +51,7 @@ type Props = {
   chapter: EditableChapter;
   locale: "en" | "fa";
   userId: number;
+  aiEnabled: boolean;
   onSaved: (chapter: EditableChapter) => void;
 };
 
@@ -43,6 +66,8 @@ const labels = {
     upload: "Attach media", uploadFailed: "Upload failed. Check the file type and size.",
     history: "Version history", restore: "Restore this version", close: "Close",
     snapshot: "Snapshot", by: "by", draw: "Open drawing pad", clear: "Clear", useDrawing: "Use drawing",
+    ai: "StoryLoom Intelligence", aiInstruction: "What should StoryLoom review or improve?", suggest: "Suggest improvements",
+    analyze: "Analyze chapter", accept: "Accept proposal", reject: "Reject",
     conflict: "A newer server version exists. Your local draft is preserved; reload and compare before continuing.",
     staleDraft: "A local draft from an older server revision was found and preserved separately. It was not applied automatically.",
     revision: "Revision",
@@ -57,6 +82,8 @@ const labels = {
     upload: "افزودن رسانه", uploadFailed: "بارگذاری ناموفق بود. نوع و حجم فایل را بررسی کنید.",
     history: "تاریخچه نسخه‌ها", restore: "بازیابی این نسخه", close: "بستن",
     snapshot: "نسخه پشتیبان", by: "توسط", draw: "باز کردن صفحه طراحی", clear: "پاک کردن", useDrawing: "ثبت طراحی",
+    ai: "هوش داستان‌لوم", aiInstruction: "از StoryLoom بخواه چه چیزی را بررسی یا بهتر کند", suggest: "پیشنهاد بهبود",
+    analyze: "تحلیل فصل", accept: "پذیرش پیشنهاد", reject: "رد پیشنهاد",
     conflict: "نسخه جدیدتری روی سرور وجود دارد. پیش‌نویس محلی حفظ شده است؛ پیش از ادامه، نسخه‌ها را مقایسه کنید.",
     staleDraft: "پیش‌نویس محلی مربوط به نسخه قدیمی‌تری پیدا شد و جداگانه حفظ شده است؛ به‌صورت خودکار اعمال نشد.",
     revision: "نسخه",
@@ -68,7 +95,7 @@ const blockTypes: RichBlockType[] = [
   "table", "chart", "formula", "audio", "video",
 ];
 
-export default function ChapterEditor({ chapter, locale, userId, onSaved }: Props) {
+export default function ChapterEditor({ chapter, locale, userId, aiEnabled, onSaved }: Props) {
   const t = labels[locale];
   const [blocks, setBlocks] = useState<RichBlock[]>(chapter.document?.blocks ?? []);
   const [revision, setRevision] = useState(chapter.revision_number);
@@ -82,6 +109,10 @@ export default function ChapterEditor({ chapter, locale, userId, onSaved }: Prop
   const [drawingBlockId, setDrawingBlockId] = useState<string | null>(null);
   const [brushColor, setBrushColor] = useState("#252820");
   const [brushWidth, setBrushWidth] = useState(5);
+  const [aiInstruction, setAiInstruction] = useState("");
+  const [aiBusy, setAiBusy] = useState(false);
+  const [proposal, setProposal] = useState<AIProposal | null>(null);
+  const [analysis, setAnalysis] = useState<AIReport | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const blocksRef = useRef(blocks);
   const saveRef = useRef<() => Promise<void>>(async () => undefined);
@@ -187,6 +218,72 @@ export default function ChapterEditor({ chapter, locale, userId, onSaved }: Prop
   function removeBlock(id: string) {
     setBlocks((current) => current.filter((block) => block.id !== id));
     setDirty(true);
+  }
+
+  async function requestSuggestion() {
+    if (!aiInstruction.trim()) return;
+    setAiBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch(`/api/books/${chapter.book}/ai/suggest`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ chapter_id: chapter.id, instruction: aiInstruction.trim() }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || t.conflict);
+      setProposal(result as AIProposal);
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : t.conflict);
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  async function analyzeChapter() {
+    setAiBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch(`/api/books/${chapter.book}/ai/analyze`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ scope: "chapter", chapter_id: chapter.id }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || t.conflict);
+      setAnalysis(result as AIReport);
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : t.conflict);
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  async function resolveProposal(action: "accept" | "reject") {
+    if (!proposal) return;
+    setAiBusy(true);
+    try {
+      const response = await fetch(`/api/books/${chapter.book}/ai/proposals/${proposal.id}/${action}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || t.conflict);
+      if (action === "accept") {
+        const updated = result as EditableChapter;
+        setBlocks(updated.document?.blocks ?? []);
+        setRevision(updated.revision_number);
+        setDirty(false);
+        localStorage.removeItem(draftKey);
+        onSaved(updated);
+      }
+      setProposal(null);
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : t.conflict);
+    } finally {
+      setAiBusy(false);
+    }
   }
 
   async function loadHistory() {
@@ -313,6 +410,31 @@ export default function ChapterEditor({ chapter, locale, userId, onSaved }: Prop
             </div>
           ))}
         </div>
+      )}
+      {aiEnabled && (
+        <section className="ai-assistant-panel">
+          <div className="card-heading"><h3>{t.ai}</h3><span>LOCAL MODEL</span></div>
+          <textarea value={aiInstruction} onChange={(event) => setAiInstruction(event.target.value)} placeholder={t.aiInstruction} rows={2}/>
+          <div className="ai-actions">
+            <button className="solid-button" onClick={() => void requestSuggestion()} disabled={aiBusy || aiInstruction.trim().length < 3}>{aiBusy ? "…" : t.suggest}</button>
+            <button className="history-button" onClick={() => void analyzeChapter()} disabled={aiBusy}>{t.analyze}</button>
+          </div>
+          {proposal && <div className="ai-result">
+            <strong>{proposal.result.summary}</strong>
+            {proposal.result.suggestions.map((item, index) => <article key={index}><b>{item.title}</b><p>{item.rationale}</p>{item.proposed_text && <blockquote>{item.proposed_text}</blockquote>}</article>)}
+            <div className="ai-actions">
+              {proposal.result.proposed_document && <button className="solid-button" onClick={() => void resolveProposal("accept")} disabled={aiBusy}>{t.accept}</button>}
+              <button className="history-button" onClick={() => void resolveProposal("reject")} disabled={aiBusy}>{t.reject}</button>
+            </div>
+          </div>}
+          {analysis && <div className="ai-result">
+            <strong>{analysis.report.summary}</strong>
+            <p>{locale === "fa" ? "نقاط قوت" : "Strengths"}: {analysis.report.strengths.join(" · ")}</p>
+            {analysis.report.issues.map((item, index) => <article key={index}><b>{item.title || item.severity || "Issue"}</b><p>{item.description}</p></article>)}
+            {analysis.report.continuity_flags.map((item, index) => <article key={index}><b>{item.title || "Continuity"}</b><p>{item.description}</p></article>)}
+            <small>{locale === "fa" ? "اطمینان مدل" : "Model confidence"}: {Math.round(analysis.report.confidence * 100)}%</small>
+          </div>}
+        </section>
       )}
       {staleDraft && <p className="editor-warning">{t.staleDraft}</p>}
       {message && dirty && <p className="editor-warning">{message}</p>}
