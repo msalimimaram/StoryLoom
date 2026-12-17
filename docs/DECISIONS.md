@@ -28,6 +28,12 @@ Decisions below capture the agreed direction and initial engineering defaults.
 | D-022 | Production hosting, GPU capacity, storage, email, payments, and domain provider remain deployment decisions. | Open |
 | D-023 | Exact CRDT/editor implementation is selected after a focused technical spike and compatibility review. | Open |
 | D-024 | Payment provider, legal jurisdictions, tax, and marketplace policy require later product/legal decisions. | Open |
+| D-025 | Server-side AI is opt-in per book, defaults to device-only, and only the book owner can change the processing policy. | Accepted |
+| D-026 | Self-hosted AI inference uses an optional Ollama profile; model download is explicit and no commercial AI API is required. | Accepted |
+| D-027 | AI output is persisted as a proposal/report; a proposal can alter a manuscript only after explicit acceptance against the unchanged source revision. | Accepted |
+| D-028 | The initial local knowledge index is retrieval-only and accepts public-domain or licensed sources with provenance; no automatic self-training. | Accepted |
+| D-029 | Discussion comments support owner/editor/commenter/reader role distinctions and one-level replies. | Accepted |
+| D-030 | The first rich-content editor uses structured blocks, private media assets, KaTeX formulas, tabular tables, and JSON bar-chart previews. | Accepted |
 
 ## Operational constraints
 
@@ -37,9 +43,3 @@ No commercial AI API is required. Self-hosting and local inference still consume
 
 When a decision changes, add a dated entry or update the relevant row with rationale and migration impact. Do not silently rewrite established product constraints.
 
-| D-025 | Server-side AI is opt-in per book, defaults to device-only, and only the book owner can change the processing policy. | Accepted |
-| D-026 | Self-hosted AI inference uses an optional Ollama profile; model download is explicit and no commercial AI API is required. | Accepted |
-| D-027 | AI output is persisted as a proposal/report; a proposal can alter a manuscript only after explicit acceptance against the unchanged source revision. | Accepted |
-| D-028 | The initial local knowledge index is retrieval-only and accepts public-domain or licensed sources with provenance; no automatic self-training. | Accepted |
-| D-029 | Discussion comments support owner/editor/commenter/reader role distinctions and one-level replies. | Accepted |
-| D-030 | The first rich-content editor uses structured blocks, private media assets, KaTeX formulas, tabular tables, and JSON bar-chart previews. | Accepted |
