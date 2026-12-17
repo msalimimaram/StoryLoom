@@ -24,6 +24,7 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-storyloom}:${POSTGRES_PASSWORD:-storyloom_dev_only}@db:5432/${POSTGRES_DB:-storyloom}
       CORS_ALLOWED_ORIGINS: http://localhost:3000
       AI_SERVICE_URL: http://ai:8100
+      AI_MODEL_NAME: ${OLLAMA_MODEL:-qwen3:4b}
     ports:
       - "8000:8000"
     volumes:
