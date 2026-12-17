@@ -11,8 +11,21 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .models import AuditEvent, Book, BookMembership, BookRevision, Chapter, Note, WorkflowStage
-from .permissions import BookAccessPermission
+from .permissions import BookAccessPermission, ChapterAccessPermission
 from .serializers import BookSerializer, ChapterSerializer, NoteSerializer, WorkflowStageSerializer
+
+
+DEFAULT_WORKFLOW = [
+    ("ideation", "Ideation"),
+    ("concept", "Book concept"),
+    ("characters", "Character development"),
+    ("worldbuilding", "World building"),
+    ("plot", "Plot development"),
+    ("planning", "Chapter planning"),
+    ("drafting", "Drafting"),
+    ("review", "Review"),
+    ("editing", "Editing and final production"),
+]
 
 
 @require_GET
@@ -39,6 +52,10 @@ class BookViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         book = serializer.save(owner=self.request.user)
         self._record_revision(book)
+        WorkflowStage.objects.bulk_create([
+            WorkflowStage(book=book, key=key, title=title, position=index)
+            for index, (key, title) in enumerate(DEFAULT_WORKFLOW)
+        ])
         AuditEvent.objects.create(actor=self.request.user, book=book, event_type="book.created")
 
     @transaction.atomic
@@ -47,9 +64,8 @@ class BookViewSet(viewsets.ModelViewSet):
         expected = serializer.validated_data.pop("expected_revision")
         if expected != book.revision_number:
             raise RevisionConflict()
-        next_revision = book.revision_number + 1
         serializer.instance = book
-        updated = serializer.save(revision_number=next_revision)
+        updated = serializer.save(revision_number=book.revision_number + 1)
         self._record_revision(updated)
         AuditEvent.objects.create(
             actor=self.request.user,
@@ -75,7 +91,7 @@ class BookViewSet(viewsets.ModelViewSet):
 
 class ChapterViewSet(viewsets.ModelViewSet):
     serializer_class = ChapterSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ChapterAccessPermission]
 
     def get_queryset(self):
         return Chapter.objects.filter(
@@ -109,7 +125,7 @@ class NoteViewSet(viewsets.ModelViewSet):
         serializer.save(owner=self.request.user)
 
 
-class WorkflowStageViewSet(viewsets.ModelViewSet):
+class WorkflowStageViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = WorkflowStageSerializer
     permission_classes = [IsAuthenticated]
 
@@ -118,8 +134,26 @@ class WorkflowStageViewSet(viewsets.ModelViewSet):
             Q(book__owner=self.request.user) | Q(book__memberships__user=self.request.user)
         ).distinct()
 
-    def perform_update(self, serializer):
-        if not (serializer.instance.book.owner_id == self.request.user.id or
-                BookMembership.objects.filter(book=serializer.instance.book, user=self.request.user, role=BookMembership.Role.EDITOR).exists()):
+    def partial_update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        can_edit = instance.book.owner_id == request.user.id or BookMembership.objects.filter(
+            book=instance.book, user=request.user, role=BookMembership.Role.EDITOR
+        ).exists()
+        if not can_edit:
             raise PermissionDenied("You cannot update this workflow.")
+        serializer = self.get_serializer(instance, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
         serializer.save()
+        return Response(serializer.data)
+
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        can_edit = instance.book.owner_id == request.user.id or BookMembership.objects.filter(
+            book=instance.book, user=request.user, role=BookMembership.Role.EDITOR
+        ).exists()
+        if not can_edit:
+            raise PermissionDenied("You cannot update this workflow.")
+        serializer = self.get_serializer(instance, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
