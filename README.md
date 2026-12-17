@@ -49,12 +49,13 @@ Implemented foundations:
 - Immutable book and chapter revisions, hash chaining, optimistic concurrency checks, revision restore, and five-minute changed-content snapshot markers.
 - Owner-managed collaborator roles with chapter-level authorization.
 - Structured chapter editor with immediate account-scoped browser recovery drafts and 60-second dirty-only server autosave.
+- Authenticated private media upload/download for images, audio, video, and documents, with size/type checks and SHA-256 checksums.
 - Initial bilingual web sign-in/library/workspace shell.
 
 See [API contracts](docs/API.md), [Product Requirements](docs/PRD.md), [Architecture](docs/ARCHITECTURE.md), and [Decision Log](docs/DECISIONS.md).
 
 ## Important limitations
 
-This is an actively developed foundation, not a production-ready publishing platform yet. Rich-media upload/rendering, real-time concurrent editing, export rendering, AI inference, payments, email verification, password recovery, and production deployment hardening remain future implementation work. The development Docker configuration is not suitable for public production use as-is.
+This is an actively developed foundation, not a production-ready publishing platform yet. Rich drawing tools and full rich-media layout controls, real-time concurrent editing, export rendering, AI inference, payments, email verification, password recovery, and production deployment hardening remain future implementation work. The development Docker configuration is not suitable for public production use as-is.
 
 No license has been selected yet. Until a license is added, all rights remain with the copyright holder.
