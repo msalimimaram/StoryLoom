@@ -15,12 +15,22 @@ class Book(models.Model):
         SHARED = "shared", "Shared"
         PUBLISHED = "published", "Published"
 
+    class AIProcessingPolicy(models.TextChoices):
+        DEVICE_ONLY = "device_only", "Device only"
+        TRUSTED_SERVER = "trusted_server", "Trusted server"
+        HYBRID = "hybrid", "Hybrid"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="books")
     title = models.CharField(max_length=240)
     description = models.TextField(blank=True)
     language = models.CharField(max_length=12, default="en")
     status = models.CharField(max_length=16, choices=Status.choices, default="private")
+    ai_processing_policy = models.CharField(
+        max_length=20,
+        choices=AIProcessingPolicy.choices,
+        default=AIProcessingPolicy.DEVICE_ONLY,
+    )
     document = models.JSONField(default=empty_document)
     revision_number = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -174,6 +184,43 @@ class Asset(models.Model):
     class Meta:
         ordering = ["-created_at"]
         indexes = [models.Index(fields=["owner", "-created_at"], name="core_asset_owner_created_idx")]
+
+
+class AIProposal(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        ACCEPTED = "accepted", "Accepted"
+        REJECTED = "rejected", "Rejected"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name="ai_proposals")
+    chapter = models.ForeignKey(Chapter, on_delete=models.CASCADE, null=True, blank=True, related_name="ai_proposals")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="ai_proposals")
+    source_revision = models.PositiveIntegerField()
+    result = models.JSONField()
+    model_name = models.CharField(max_length=120)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class AIReport(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name="ai_reports")
+    chapter = models.ForeignKey(Chapter, on_delete=models.CASCADE, null=True, blank=True, related_name="ai_reports")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="ai_reports")
+    scope = models.CharField(max_length=16)
+    source_revision = models.PositiveIntegerField()
+    source_manifest = models.JSONField(default=dict)
+    report = models.JSONField()
+    model_name = models.CharField(max_length=120)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
 
 
 class AuditEvent(models.Model):
