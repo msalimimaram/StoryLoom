@@ -1,6 +1,9 @@
 import hashlib
 import json
+import os
 from datetime import timedelta
+
+import httpx
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
@@ -16,9 +19,11 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .models import Asset, AuditEvent, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Note, WorkflowStage
+from .models import AIProposal, AIReport, Asset, AuditEvent, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Note, WorkflowStage
 from .permissions import BookAccessPermission, ChapterAccessPermission
 from .serializers import (
+    AIProposalSerializer,
+    AIReportSerializer,
     AssetSerializer,
     BookMembershipSerializer,
     BookRevisionSerializer,
@@ -53,6 +58,59 @@ class RevisionConflict(APIException):
     status_code = status.HTTP_409_CONFLICT
     default_detail = "This document has changed since you opened it. Reload and merge your edits before saving."
     default_code = "revision_conflict"
+
+
+class AIServiceUnavailable(APIException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_detail = "The local StoryLoom AI service is unavailable."
+
+
+class AIServiceFailure(APIException):
+    status_code = status.HTTP_502_BAD_GATEWAY
+    default_detail = "The local AI model could not complete this request."
+
+
+def call_ai_service(endpoint, payload):
+    base_url = os.getenv("AI_SERVICE_URL", "").rstrip("/")
+    if not base_url:
+        raise AIServiceUnavailable()
+    try:
+        response = httpx.post(f"{base_url}/v1/{endpoint}", json=payload, timeout=190)
+    except httpx.RequestError as exc:
+        raise AIServiceUnavailable() from exc
+    if response.status_code in {503, 504}:
+        try:
+            detail = response.json().get("detail", "Local model unavailable.")
+        except ValueError:
+            detail = "Local model unavailable."
+        raise AIServiceUnavailable(detail=detail)
+    if not response.is_success:
+        raise AIServiceFailure(detail=response.text[:1000])
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise AIServiceFailure(detail="AI service returned invalid JSON.") from exc
+
+
+def record_chapter_revision(chapter, author):
+    previous = chapter.revisions.order_by("-number").first()
+    previous_hash = previous.content_hash if previous else ""
+    document_changed = previous is None or previous.document != chapter.document
+    last_snapshot = chapter.revisions.filter(is_snapshot=True).order_by("-number").first()
+    is_snapshot = document_changed and (
+        last_snapshot is None or timezone.now() - last_snapshot.created_at >= timedelta(minutes=5)
+    )
+    canonical = json.dumps(chapter.document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    digest = hashlib.sha256(f"{previous_hash}:{canonical}".encode("utf-8")).hexdigest()
+    return ChapterRevision.objects.create(
+        chapter=chapter,
+        number=chapter.revision_number,
+        author=author,
+        document=chapter.document,
+        content_hash=digest,
+        previous_hash=previous_hash,
+        is_snapshot=is_snapshot,
+    )
 
 
 class BookViewSet(viewsets.ModelViewSet):
@@ -203,6 +261,189 @@ class BookViewSet(viewsets.ModelViewSet):
         )
         return Response(status=status.HTTP_204_NO_CONTENT)
 
+    def _require_server_ai_consent(self, book):
+        if book.ai_processing_policy not in {
+            Book.AIProcessingPolicy.TRUSTED_SERVER,
+            Book.AIProcessingPolicy.HYBRID,
+        }:
+            raise PermissionDenied(
+                "Server-side AI processing is disabled for this book. Change its AI processing policy explicitly first."
+            )
+
+    @action(detail=True, methods=["post"], url_path="ai/suggest")
+    def ai_suggest(self, request, pk=None):
+        book = self.get_object()
+        self._require_server_ai_consent(book)
+        chapter = book.chapters.filter(pk=request.data.get("chapter_id")).first()
+        if chapter is None:
+            raise ValidationError({"chapter_id": "Choose a chapter belonging to this book."})
+        instruction = request.data.get("instruction", "")
+        if not isinstance(instruction, str) or len(instruction.strip()) < 3 or len(instruction) > 4000:
+            raise ValidationError({"instruction": "Provide an instruction between 3 and 4000 characters."})
+        language = book.language.split("-")[0]
+        if language not in {"fa", "en"}:
+            language = "en"
+        result = call_ai_service("suggest", {
+            "book_id": str(book.id),
+            "chapter_id": str(chapter.id),
+            "language": language,
+            "instruction": instruction,
+            "document": chapter.document,
+            "knowledge_query": request.data.get("knowledge_query"),
+        })
+        proposal = AIProposal.objects.create(
+            book=book,
+            chapter=chapter,
+            author=request.user,
+            source_revision=chapter.revision_number,
+            result=result,
+            model_name=os.getenv("AI_MODEL_NAME", "local-model"),
+        )
+        AuditEvent.objects.create(
+            actor=request.user,
+            book=book,
+            event_type="ai.proposal_created",
+            metadata={"proposal_id": str(proposal.id), "chapter_id": str(chapter.id), "source_revision": chapter.revision_number},
+        )
+        return Response(AIProposalSerializer(proposal).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="ai/analyze")
+    def ai_analyze(self, request, pk=None):
+        book = self.get_object()
+        self._require_server_ai_consent(book)
+        scope = request.data.get("scope", "chapter")
+        if scope not in {"chapter", "book"}:
+            raise ValidationError({"scope": "Scope must be chapter or book."})
+        chapter = None
+        if scope == "chapter":
+            chapter = book.chapters.filter(pk=request.data.get("chapter_id")).first()
+            if chapter is None:
+                raise ValidationError({"chapter_id": "Choose a chapter belonging to this book."})
+            document = chapter.document
+            source_revision = chapter.revision_number
+            manifest = {"chapter_id": str(chapter.id), "chapter_revision": chapter.revision_number}
+        else:
+            chapters = list(book.chapters.all())
+            blocks = list(book.document.get("blocks", [])) if isinstance(book.document, dict) else []
+            manifest = {
+                "book_revision": book.revision_number,
+                "chapters": [{"id": str(item.id), "revision": item.revision_number} for item in chapters],
+            }
+            for item in chapters:
+                blocks.append({"id": f"chapter-{item.id}", "type": "heading", "text": item.title})
+                blocks.extend(item.document.get("blocks", []))
+            document = {"schemaVersion": 1, "direction": "auto", "blocks": blocks}
+            source_revision = book.revision_number
+        language = book.language.split("-")[0]
+        if language not in {"fa", "en"}:
+            language = "en"
+        result = call_ai_service("analyze", {
+            "book_id": str(book.id),
+            "chapter_id": str(chapter.id) if chapter else None,
+            "scope": scope,
+            "language": language,
+            "document": document,
+            "knowledge_query": request.data.get("knowledge_query"),
+        })
+        report = AIReport.objects.create(
+            book=book,
+            chapter=chapter,
+            author=request.user,
+            scope=scope,
+            source_revision=source_revision,
+            source_manifest=manifest,
+            report=result,
+            model_name=os.getenv("AI_MODEL_NAME", "local-model"),
+        )
+        AuditEvent.objects.create(
+            actor=request.user,
+            book=book,
+            event_type="ai.report_created",
+            metadata={"report_id": str(report.id), "scope": scope, "source_manifest": manifest},
+        )
+        return Response(AIReportSerializer(report).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["get"], url_path="ai/reports")
+    def ai_reports(self, request, pk=None):
+        book = self.get_object()
+        reports = book.ai_reports.select_related("author").all()
+        return Response(AIReportSerializer(reports, many=True).data)
+
+    @action(detail=True, methods=["get"], url_path="ai/reports/compare")
+    def compare_ai_reports(self, request, pk=None):
+        book = self.get_object()
+        first_id = request.query_params.get("first")
+        second_id = request.query_params.get("second")
+        if not first_id or not second_id:
+            raise ValidationError({"detail": "Provide first and second report IDs."})
+        first = book.ai_reports.filter(pk=first_id).first()
+        second = book.ai_reports.filter(pk=second_id).first()
+        if first is None or second is None:
+            raise ValidationError({"detail": "Both reports must belong to this book."})
+        keys = set(first.report) | set(second.report)
+        changed = sorted(key for key in keys if first.report.get(key) != second.report.get(key))
+        return Response({
+            "first": AIReportSerializer(first).data,
+            "second": AIReportSerializer(second).data,
+            "changed_sections": changed,
+        })
+
+    @action(detail=True, methods=["get"], url_path="ai/proposals")
+    def ai_proposals(self, request, pk=None):
+        book = self.get_object()
+        proposals = book.ai_proposals.select_related("author", "chapter").all()
+        return Response(AIProposalSerializer(proposals, many=True).data)
+
+    @action(detail=True, methods=["post"], url_path=r"ai/proposals/(?P<proposal_id>[^/.]+)/accept")
+    def accept_ai_proposal(self, request, pk=None, proposal_id=None):
+        book = self.get_object()
+        proposal = book.ai_proposals.filter(pk=proposal_id, status=AIProposal.Status.PENDING).first()
+        if proposal is None or proposal.chapter_id is None:
+            raise ValidationError({"proposal_id": "Pending chapter proposal was not found."})
+        proposed_document = proposal.result.get("proposed_document")
+        if (
+            not isinstance(proposed_document, dict)
+            or proposed_document.get("schemaVersion") != 1
+            or not isinstance(proposed_document.get("blocks"), list)
+        ):
+            raise ValidationError({"proposal": "This proposal does not contain an applicable document."})
+        with transaction.atomic():
+            chapter = Chapter.objects.select_for_update().get(pk=proposal.chapter_id, book=book)
+            if chapter.revision_number != proposal.source_revision:
+                raise RevisionConflict()
+            chapter.document = proposed_document
+            chapter.revision_number += 1
+            chapter.save(update_fields=["document", "revision_number", "updated_at"])
+            record_chapter_revision(chapter, request.user)
+            Book.objects.filter(pk=book.pk).update(updated_at=chapter.updated_at)
+            proposal.status = AIProposal.Status.ACCEPTED
+            proposal.resolved_at = timezone.now()
+            proposal.save(update_fields=["status", "resolved_at"])
+            AuditEvent.objects.create(
+                actor=request.user,
+                book=book,
+                event_type="ai.proposal_accepted",
+                metadata={"proposal_id": str(proposal.id), "chapter_id": str(chapter.id), "revision": chapter.revision_number},
+            )
+        return Response(ChapterSerializer(chapter).data)
+
+    @action(detail=True, methods=["post"], url_path=r"ai/proposals/(?P<proposal_id>[^/.]+)/reject")
+    def reject_ai_proposal(self, request, pk=None, proposal_id=None):
+        book = self.get_object()
+        proposal = book.ai_proposals.filter(pk=proposal_id, status=AIProposal.Status.PENDING).first()
+        if proposal is None:
+            raise ValidationError({"proposal_id": "Pending proposal was not found."})
+        proposal.status = AIProposal.Status.REJECTED
+        proposal.resolved_at = timezone.now()
+        proposal.save(update_fields=["status", "resolved_at"])
+        AuditEvent.objects.create(
+            actor=request.user,
+            book=book,
+            event_type="ai.proposal_rejected",
+            metadata={"proposal_id": str(proposal.id)},
+        )
+        return Response(AIProposalSerializer(proposal).data)
+
     def _record_revision(self, book):
         previous = book.revisions.order_by("-number").first()
         previous_hash = previous.content_hash if previous else ""
@@ -298,24 +539,7 @@ class ChapterViewSet(viewsets.ModelViewSet):
         return Response(ChapterSerializer(locked).data)
 
     def _record_revision(self, chapter):
-        previous = chapter.revisions.order_by("-number").first()
-        previous_hash = previous.content_hash if previous else ""
-        document_changed = previous is None or previous.document != chapter.document
-        last_snapshot = chapter.revisions.filter(is_snapshot=True).order_by("-number").first()
-        is_snapshot = document_changed and (
-            last_snapshot is None or timezone.now() - last_snapshot.created_at >= timedelta(minutes=5)
-        )
-        canonical = json.dumps(chapter.document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-        digest = hashlib.sha256(f"{previous_hash}:{canonical}".encode("utf-8")).hexdigest()
-        ChapterRevision.objects.create(
-            chapter=chapter,
-            number=chapter.revision_number,
-            author=self.request.user,
-            document=chapter.document,
-            content_hash=digest,
-            previous_hash=previous_hash,
-            is_snapshot=is_snapshot,
-        )
+        return record_chapter_revision(chapter, self.request.user)
 
 
 class NoteViewSet(viewsets.ModelViewSet):
