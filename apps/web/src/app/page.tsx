@@ -1,13 +1,260 @@
-const features = [
-  { number: "01", title: "Shape the idea", description: "Collect fragments, research, characters, and the structure of the book before the first draft." },
-  { number: "02", title: "Write without limits", description: "Build rich books with prose, illustrations, diagrams, tables, formulas, and media." },
-  { number: "03", title: "See the whole story", description: "Track revisions, continuity, collaboration, and thoughtful AI suggestions in one place." },
-];
+"use client";
+
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+
+type Book = {
+  id: string;
+  title: string;
+  description: string;
+  language: string;
+  status: string;
+  revision_number: number;
+  updated_at: string;
+};
+type Chapter = { id: string; book: string; title: string; position: number };
+type Stage = { id: string; book: string; key: string; title: string; position: number; status: string; notes: string };
+type User = { id: number; username: string; email: string };
+
+const copy = {
+  en: {
+    tagline: "A studio for stories that matter", welcome: "Your next book starts here.",
+    intro: "A thoughtful workspace for shaping ideas, writing freely, and publishing with care.",
+    login: "Sign in", register: "Create account", username: "Username", email: "Email", password: "Password",
+    continue: "Continue", create: "Create account", signout: "Sign out", library: "Your library",
+    newBook: "New book", bookTitle: "Book title", createBook: "Create book", chapters: "Chapters",
+    newChapter: "Add a chapter", chapterTitle: "Chapter title", workflow: "Writing journey",
+    private: "Private workspace", noBooks: "Your library is waiting for its first story.",
+    chooseBook: "Choose a book to open your workspace.", loading: "Loading your studio…",
+    back: "Back to library", error: "Something went wrong. Please try again.",
+    noChapters: "No chapters yet. Start anywhere.", revision: "Revision",
+  },
+  fa: {
+    tagline: "استودیویی برای داستان‌هایی که اهمیت دارند", welcome: "کتاب بعدی تو از اینجا آغاز می‌شود.",
+    intro: "فضایی هوشمند برای پرورش ایده‌ها، نوشتن آزادانه و انتشار حرفه‌ای آثار.",
+    login: "ورود", register: "ساخت حساب", username: "نام کاربری", email: "ایمیل", password: "گذرواژه",
+    continue: "ادامه", create: "ساخت حساب", signout: "خروج", library: "کتابخانه شما",
+    newBook: "کتاب جدید", bookTitle: "عنوان کتاب", createBook: "ساخت کتاب", chapters: "فصل‌ها",
+    newChapter: "افزودن فصل", chapterTitle: "عنوان فصل", workflow: "مسیر نویسندگی",
+    private: "فضای خصوصی", noBooks: "کتابخانه شما منتظر اولین داستان است.",
+    chooseBook: "برای ورود به فضای کار، یک کتاب انتخاب کنید.", loading: "در حال آماده‌سازی استودیو…",
+    back: "بازگشت به کتابخانه", error: "مشکلی رخ داد. دوباره تلاش کنید.",
+    noChapters: "هنوز فصلی وجود ندارد. از هر نقطه‌ای شروع کنید.", revision: "نسخه",
+  },
+};
+
 export default function HomePage() {
-  return <main className="shell">
-    <nav className="nav"><a className="wordmark" href="/"><span className="mark">S</span><span>storyloom</span></a><div className="nav-note">A studio for stories that matter</div><a className="nav-link" href="#approach">Our approach <span>↗</span></a></nav>
-    <section className="hero"><div className="eyebrow"><span className="status-dot" /> THE CREATIVE WORKSPACE</div><h1>Every great book<br/>begins <em>somewhere.</em></h1><p className="hero-copy">A calmer, more capable space to turn a passing thought into a book worth sharing with the world.</p><div className="hero-actions"><a className="primary-button" href="#approach">Explore the vision <span>→</span></a><span className="supporting-note">Persian &amp; English · Web, mobile &amp; desktop</span></div>
-      <div className="hero-art" aria-label="Abstract illustration of layered pages"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="book book-back"/><div className="book book-front"><div className="book-rule"/><div className="book-title">The art of<br/><i>becoming</i></div><div className="book-author">A STORYLOOM NOTEBOOK</div></div><div className="floating-note note-top">A thought, captured.</div><div className="floating-note note-bottom">A world, unfolding.</div></div>
-    </section><section className="approach" id="approach"><div className="section-heading"><span className="eyebrow">A PLACE FOR THE ENTIRE PROCESS</span><h2>From the first spark<br/>to the final page.</h2></div><div className="feature-list">{features.map((feature)=><article className="feature" key={feature.number}><span className="feature-number">{feature.number}</span><div><h3>{feature.title}</h3><p>{feature.description}</p></div><span className="feature-arrow">↗</span></article>)}</div></section><footer><span>STORYLOOM © {new Date().getFullYear()}</span><span>Made for the love of making.</span></footer>
-  </main>;
+  const [locale, setLocale] = useState<"en" | "fa">("en");
+  const t = copy[locale];
+  const [user, setUser] = useState<User | null>(null);
+  const [books, setBooks] = useState<Book[]>([]);
+  const [selected, setSelected] = useState<Book | null>(null);
+  const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [stages, setStages] = useState<Stage[]>([]);
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [bookTitle, setBookTitle] = useState("");
+  const [chapterTitle, setChapterTitle] = useState("");
+
+  const loadWorkspace = useCallback(async () => {
+    const [meResponse, booksResponse] = await Promise.all([
+      fetch("/api/auth/me", { cache: "no-store" }),
+      fetch("/api/books", { cache: "no-store" }),
+    ]);
+    if (!meResponse.ok || !booksResponse.ok) throw new Error("AUTH_REQUIRED");
+    const me = await meResponse.json();
+    const library = await booksResponse.json();
+    setUser(me);
+    setBooks(library);
+  }, []);
+
+  useEffect(() => {
+    loadWorkspace().catch(() => setUser(null));
+  }, [loadWorkspace]);
+
+  useEffect(() => {
+    if (!selected) {
+      setChapters([]);
+      setStages([]);
+      return;
+    }
+    Promise.all([
+      fetch("/api/chapters", { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
+      fetch("/api/workflow-stages", { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
+    ]).then(([allChapters, allStages]) => {
+      setChapters((allChapters as Chapter[]).filter((item) => item.book === selected.id));
+      setStages((allStages as Stage[]).filter((item) => item.book === selected.id));
+    }).catch(() => setError(t.error));
+  }, [selected, t.error]);
+
+  const completedStages = useMemo(() => stages.filter((stage) => stage.status === "completed").length, [stages]);
+
+  async function handleAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    const form = new FormData(event.currentTarget);
+    const payload = Object.fromEntries(form.entries());
+    try {
+      if (mode === "register") {
+        const registration = await fetch("/api/auth/register", {
+          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
+        });
+        if (!registration.ok) {
+          const data = await registration.json();
+          throw new Error(JSON.stringify(data));
+        }
+      }
+      const login = await fetch("/api/auth/login", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ username: payload.username, password: payload.password }),
+      });
+      if (!login.ok) {
+        const data = await login.json();
+        throw new Error(JSON.stringify(data));
+      }
+      await loadWorkspace();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : t.error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createBook(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!bookTitle.trim()) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/books", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: bookTitle.trim(), language: locale }),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      const book = await response.json() as Book;
+      setBooks((previous) => [book, ...previous]);
+      setSelected(book);
+      setBookTitle("");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t.error); }
+    finally { setBusy(false); }
+  }
+
+  async function createChapter(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected || !chapterTitle.trim()) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/chapters", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ book: selected.id, title: chapterTitle.trim(), position: chapters.length }),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      const chapter = await response.json() as Chapter;
+      setChapters((previous) => [...previous, chapter]);
+      setChapterTitle("");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t.error); }
+    finally { setBusy(false); }
+  }
+
+  async function updateStage(stage: Stage) {
+    const status = stage.status === "completed" ? "in_progress" : "completed";
+    const response = await fetch(`/api/workflow-stages/${stage.id}`, {
+      method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status }),
+    });
+    if (!response.ok) { setError(t.error); return; }
+    const updated = await response.json() as Stage;
+    setStages((previous) => previous.map((item) => item.id === updated.id ? updated : item));
+  }
+
+  async function signOut() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setUser(null); setBooks([]); setSelected(null);
+  }
+
+  return (
+    <main className={locale === "fa" ? "app-shell rtl" : "app-shell"} dir={locale === "fa" ? "rtl" : "ltr"}>
+      <header className="topbar">
+        <a className="brand" href="/"><span className="brand-mark">S</span> storyloom</a>
+        <div className="topbar-right">
+          <span className="topbar-caption">{t.tagline}</span>
+          <button className="language-toggle" onClick={() => setLocale(locale === "en" ? "fa" : "en")}>{locale === "en" ? "فارسی" : "English"}</button>
+          {user && <button className="quiet-button" onClick={signOut}>{t.signout}</button>}
+        </div>
+      </header>
+
+      {!user ? (
+        <section className="auth-layout">
+          <div className="auth-story">
+            <div className="eyebrow"><span className="live-dot" /> THE CREATIVE WORKSPACE</div>
+            <h1>{t.welcome}</h1>
+            <p>{t.intro}</p>
+            <div className="auth-art"><div className="art-ring ring-a"/><div className="art-ring ring-b"/><div className="art-book"><span>STORY<br/><i>LOOM</i></span></div><div className="art-note">A world, unfolding.</div></div>
+          </div>
+          <form className="auth-card" onSubmit={handleAuth}>
+            <div className="eyebrow">{mode === "login" ? "WELCOME BACK" : "YOUR WRITING JOURNEY"}</div>
+            <h2>{mode === "login" ? t.login : t.register}</h2>
+            <label>{t.username}<input name="username" autoComplete="username" required minLength={3}/></label>
+            {mode === "register" && <label>{t.email}<input name="email" type="email" autoComplete="email" required/></label>}
+            <label>{t.password}<input name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={10}/></label>
+            {error && <p className="error-message">{error}</p>}
+            <button className="solid-button" disabled={busy}>{busy ? "…" : mode === "login" ? t.continue : t.create}<span>→</span></button>
+            <button type="button" className="switch-mode" onClick={() => {setMode(mode === "login" ? "register" : "login");setError("");}}>
+              {mode === "login" ? t.register : t.login}
+            </button>
+          </form>
+        </section>
+      ) : (
+        <section className="workspace">
+          <aside className="library-panel">
+            <div className="panel-kicker">{t.private}</div>
+            <h1>{t.library}</h1>
+            <form className="new-book-form" onSubmit={createBook}>
+              <input value={bookTitle} onChange={(e) => setBookTitle(e.target.value)} placeholder={t.bookTitle} aria-label={t.bookTitle}/>
+              <button className="solid-button" disabled={busy || !bookTitle.trim()}>{t.newBook} <span>+</span></button>
+            </form>
+            <div className="book-list">
+              {books.map((book) => <button key={book.id} className={selected?.id === book.id ? "book-item active" : "book-item"} onClick={() => setSelected(book)}>
+                <span className="book-item-icon">▤</span><span className="book-item-copy"><strong>{book.title}</strong><small>{t.revision} {book.revision_number}</small></span><span className="book-item-arrow">↗</span>
+              </button>)}
+              {books.length === 0 && <p className="empty-copy">{t.noBooks}</p>}
+            </div>
+          </aside>
+          <section className="book-workspace">
+            {selected ? <>
+              <div className="workspace-heading">
+                <button className="back-link" onClick={() => setSelected(null)}>← {t.back}</button>
+                <span className="panel-kicker">{selected.language.toUpperCase()} · {selected.status.toUpperCase()}</span>
+                <h2>{selected.title}</h2>
+                <p>{t.revision} {selected.revision_number} · {new Date(selected.updated_at).toLocaleDateString(locale === "fa" ? "fa-IR" : "en-US")}</p>
+              </div>
+              <div className="workspace-grid">
+                <section className="workspace-card">
+                  <div className="card-heading"><h3>{t.chapters}</h3><span>{chapters.length.toString().padStart(2, "0")}</span></div>
+                  <div className="chapter-list">
+                    {chapters.map((chapter, index) => <div className="chapter-item" key={chapter.id}><span>{String(index + 1).padStart(2, "0")}</span><strong>{chapter.title}</strong><span>↗</span></div>)}
+                    {chapters.length === 0 && <p className="empty-copy">{t.noChapters}</p>}
+                  </div>
+                  <form className="inline-create" onSubmit={createChapter}>
+                    <input value={chapterTitle} onChange={(e) => setChapterTitle(e.target.value)} placeholder={t.chapterTitle} aria-label={t.chapterTitle}/>
+                    <button disabled={busy || !chapterTitle.trim()} aria-label={t.newChapter}>+</button>
+                  </form>
+                </section>
+                <section className="workspace-card journey-card">
+                  <div className="card-heading"><h3>{t.workflow}</h3><span>{completedStages}/{stages.length}</span></div>
+                  <div className="progress-track"><span style={{width: stages.length ? `${completedStages / stages.length * 100}%` : "0%"}}/></div>
+                  <div className="stage-list">
+                    {stages.map((stage) => <button key={stage.id} className="stage-item" onClick={() => updateStage(stage)}>
+                      <span className={stage.status === "completed" ? "stage-check checked" : "stage-check"}>{stage.status === "completed" ? "✓" : ""}</span><span>{stage.title}</span>
+                    </button>)}
+                  </div>
+                </section>
+              </div>
+            </> : <div className="empty-workspace"><span className="empty-symbol">✳</span><h2>{t.chooseBook}</h2><p>{t.intro}</p></div>}
+            {error && <p className="error-message workspace-error">{error}</p>}
+          </section>
+        </section>
+      )}
+      <footer className="app-footer"><span>STORYLOOM · {new Date().getFullYear()}</span><span>Made for the love of making.</span></footer>
+    </main>
+  );
 }
