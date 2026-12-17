@@ -6,6 +6,7 @@ import ChapterEditor, { EditableChapter } from "./ChapterEditor";
 
 type Book = {
   id: string;
+  owner_id: number;
   title: string;
   description: string;
   language: string;
@@ -16,6 +17,7 @@ type Book = {
 type Chapter = EditableChapter & { summary?: string };
 type Stage = { id: string; book: string; key: string; title: string; position: number; status: string; notes: string };
 type Note = { id: string; book: string | null; chapter: string | null; title: string; body: string; pinned: boolean; updated_at: string };
+type Member = { id: string; username: string; email: string; role: "editor" | "commenter" | "reader" };
 type User = { id: number; username: string; email: string };
 
 const copy = {
@@ -31,6 +33,8 @@ const copy = {
     back: "Back to library", backToChapters: "Back to chapters", error: "Something went wrong. Please try again.",
     noChapters: "No chapters yet. Start anywhere.", revision: "Revision",
     notes: "Notes & ideas", newNote: "Add note", noteTitle: "Note title", noteBody: "Capture an idea…",
+    collaborators: "Collaborators", addCollaborator: "Add collaborator", identity: "Username or email",
+    role: "Role", editor: "Editor", commenter: "Commenter", reader: "Reader", remove: "Remove",
   },
   fa: {
     tagline: "استودیویی برای داستان‌هایی که اهمیت دارند", welcome: "کتاب بعدی تو از اینجا آغاز می‌شود.",
@@ -44,6 +48,8 @@ const copy = {
     back: "بازگشت به کتابخانه", backToChapters: "بازگشت به فصل‌ها", error: "مشکلی رخ داد. دوباره تلاش کنید.",
     noChapters: "هنوز فصلی وجود ندارد. از هر نقطه‌ای شروع کنید.", revision: "نسخه",
     notes: "یادداشت‌ها و ایده‌ها", newNote: "افزودن یادداشت", noteTitle: "عنوان یادداشت", noteBody: "ایده‌ای را ثبت کنید…",
+    collaborators: "همکاران", addCollaborator: "افزودن همکار", identity: "نام کاربری یا ایمیل",
+    role: "نقش", editor: "ویرایشگر", commenter: "نظر‌دهنده", reader: "خواننده", remove: "حذف",
   },
 };
 
@@ -57,6 +63,9 @@ export default function HomePage() {
   const [selectedChapter, setSelectedChapter] = useState<Chapter | null>(null);
   const [stages, setStages] = useState<Stage[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [memberIdentity, setMemberIdentity] = useState("");
+  const [memberRole, setMemberRole] = useState<Member["role"]>("reader");
   const [noteTitle, setNoteTitle] = useState("");
   const [noteBody, setNoteBody] = useState("");
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -86,6 +95,7 @@ export default function HomePage() {
       setChapters([]);
       setStages([]);
       setNotes([]);
+      setMembers([]);
       setSelectedChapter(null);
       return;
     }
@@ -94,10 +104,12 @@ export default function HomePage() {
       fetch("/api/chapters", { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
       fetch("/api/workflow-stages", { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
       fetch("/api/notes", { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
-    ]).then(([allChapters, allStages, allNotes]) => {
+      fetch(`/api/books/${selected.id}/members`, { cache: "no-store" }).then((r) => r.ok ? r.json() : []),
+    ]).then(([allChapters, allStages, allNotes, allMembers]) => {
       setChapters((allChapters as Chapter[]).filter((item) => item.book === selected.id));
       setStages((allStages as Stage[]).filter((item) => item.book === selected.id));
       setNotes((allNotes as Note[]).filter((item) => item.book === selected.id));
+      setMembers(allMembers as Member[]);
     }).catch(() => setError(t.error));
   }, [selected, t.error]);
 
@@ -191,6 +203,30 @@ export default function HomePage() {
       setNoteTitle(""); setNoteBody("");
     } catch (reason) { setError(reason instanceof Error ? reason.message : t.error); }
     finally { setBusy(false); }
+  }
+
+  async function addCollaborator(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected || !memberIdentity.trim()) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`/api/books/${selected.id}/members`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ username: memberIdentity.trim(), role: memberRole }),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      const member = await response.json() as Member;
+      setMembers((previous) => [...previous.filter((item) => item.id !== member.id), member]);
+      setMemberIdentity("");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t.error); }
+    finally { setBusy(false); }
+  }
+
+  async function removeCollaborator(member: Member) {
+    if (!selected) return;
+    const response = await fetch(`/api/books/${selected.id}/members/${member.id}`, { method: "DELETE" });
+    if (response.ok) setMembers((previous) => previous.filter((item) => item.id !== member.id));
+    else setError(t.error);
   }
 
   async function deleteNote(note: Note) {
@@ -310,6 +346,24 @@ export default function HomePage() {
                         <div><strong>{note.title || t.notes}</strong><button onClick={() => void deleteNote(note)} aria-label="Delete note">×</button></div>
                         <p>{note.body}</p>
                       </article>)}
+                    </div>
+                  </section>
+                  <section className="workspace-card collaborator-card">
+                    <div className="card-heading"><h3>{t.collaborators}</h3><span>{members.length.toString().padStart(2, "0")}</span></div>
+                    {selected.owner_id === user.id && <form className="member-create" onSubmit={addCollaborator}>
+                      <input value={memberIdentity} onChange={(e) => setMemberIdentity(e.target.value)} placeholder={t.identity} aria-label={t.identity}/>
+                      <select value={memberRole} onChange={(e) => setMemberRole(e.target.value as Member["role"])} aria-label={t.role}>
+                        <option value="reader">{t.reader}</option><option value="commenter">{t.commenter}</option><option value="editor">{t.editor}</option>
+                      </select>
+                      <button className="solid-button" disabled={busy || !memberIdentity.trim()}>{t.addCollaborator}<span>+</span></button>
+                    </form>}
+                    <div className="member-list">
+                      {members.map((member) => <div className="member-item" key={member.id}>
+                        <span className="member-avatar">{member.username.slice(0, 1).toUpperCase()}</span>
+                        <div><strong>{member.username}</strong><small>{member.email} · {t[member.role]}</small></div>
+                        {selected.owner_id === user.id && <button onClick={() => void removeCollaborator(member)} aria-label={t.remove}>×</button>}
+                      </div>)}
+                      {members.length === 0 && <p className="empty-copy">—</p>}
                     </div>
                   </section>
                 </div>
