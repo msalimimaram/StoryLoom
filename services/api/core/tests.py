@@ -366,6 +366,8 @@ class AIWorkflowTests(TestCase):
         self.assertIn("strengths", compared.data["changed_sections"])
 
     def test_editor_cannot_change_book_ai_processing_policy(self):
+        self.book.ai_processing_policy = Book.AIProcessingPolicy.DEVICE_ONLY
+        self.book.save()
         editor = get_user_model().objects.create_user(username="ai-editor", password="test-password-123")
         BookMembership.objects.create(book=self.book, user=editor, role=BookMembership.Role.EDITOR)
         self.client.force_authenticate(user=editor)
@@ -374,7 +376,7 @@ class AIWorkflowTests(TestCase):
         }, format="json")
         self.assertEqual(response.status_code, 400)
         self.book.refresh_from_db()
-        self.assertEqual(self.book.ai_processing_policy, Book.AIProcessingPolicy.TRUSTED_SERVER)
+        self.assertEqual(self.book.ai_processing_policy, Book.AIProcessingPolicy.DEVICE_ONLY)
 
     def test_server_ai_requires_explicit_book_consent(self):
         self.book.ai_processing_policy = Book.AIProcessingPolicy.DEVICE_ONLY
