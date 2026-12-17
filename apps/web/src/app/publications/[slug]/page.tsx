@@ -36,7 +36,7 @@ function renderBlock(block: Block) {
     return <div key={block.id} className="public-formula" dangerouslySetInnerHTML={{__html: katex.renderToString(text, {displayMode:true, throwOnError:false, trust:false})}}/>;
   }
   if (block.type === "table") {
-    const rows = text.split("\\n").filter(Boolean).map((line) => line.split("\\t"));
+    const rows = text.split("\n").filter(Boolean).map((line) => line.split("\t"));
     return <div className="public-table" key={block.id}><table><thead><tr>{(rows[0] ?? []).map((cell,index)=><th key={index}>{cell}</th>)}</tr></thead><tbody>{rows.slice(1).map((row,index)=><tr key={index}>{row.map((cell,i)=><td key={i}>{cell}</td>)}</tr>)}</tbody></table></div>;
   }
   return <p key={block.id}>{text}</p>;
