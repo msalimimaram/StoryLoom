@@ -51,11 +51,12 @@ Implemented foundations:
 - Structured chapter editor with paragraphs, headings, quotes, tables, bar charts, LaTeX formulas, drawing canvas, image/audio/video blocks, immediate account-scoped browser recovery drafts, and 60-second dirty-only server autosave.
 - Authenticated private media upload/download for images, audio, video, and documents, with size/type checks and SHA-256 checksums.
 - Optional self-hosted StoryLoom Intelligence service with per-book server-processing consent, structured suggestions, analysis reports, report comparison, and explicit proposal acceptance.
-- Initial bilingual web sign-in/library/workspace shell.
+- Bilingual web workspace with JWT session gateway, book library, writing workflow, notes, collaborators, AI privacy controls, and export/publishing controls.
+- Flutter mobile/desktop client with secure JWT storage, book/chapter management, a structured text editor, local encrypted drafts, 60-second dirty-only autosave, and revision-conflict protection.
 - Public book discovery and reader pages, free-publication access, paid/subscription gating, and admin-managed entitlements.
 - Private, revision-manifested exports to Markdown, DOCX, PDF, and EPUB.
 
-See [API contracts](docs/API.md), [Product Requirements](docs/PRD.md), [Architecture](docs/ARCHITECTURE.md), and [Decision Log](docs/DECISIONS.md).
+See [API contracts](docs/API.md), [Rich Content Contract](docs/RICH_CONTENT.md), [Local Development and AI Runbook](docs/DEVELOPMENT.md), [Product Requirements](docs/PRD.md), [Architecture](docs/ARCHITECTURE.md), and [Decision Log](docs/DECISIONS.md).
 
 ## Important limitations
 
