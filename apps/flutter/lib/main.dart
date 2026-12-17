@@ -555,8 +555,14 @@ class _ChapterEditorScreenState extends State<ChapterEditorScreen> {
       revision = (result['revision_number'] as num).toInt();
       if (jsonEncode(document) == submittedSnapshot) {
         dirty = false;
-        await _draftWriteQueue.catchError((Object _) {});
-        await widget.api.storage.delete(key: draftKey);
+        _draftWriteQueue = _draftWriteQueue
+            .catchError((Object _) {})
+            .then((_) => widget.api.storage.delete(key: draftKey));
+        await _draftWriteQueue;
+        if (jsonEncode(document) != submittedSnapshot) {
+          dirty = true;
+          _persistDraft();
+        }
       } else {
         dirty = true;
         _persistDraft();
@@ -692,6 +698,7 @@ class _ChapterEditorScreenState extends State<ChapterEditorScreen> {
                         }
                         return TextField(
                           controller: controller,
+                          readOnly: conflict,
                           minLines: type == 'heading' ? 1 : 3,
                           maxLines: type == 'heading' ? 2 : 8,
                           decoration: InputDecoration(
