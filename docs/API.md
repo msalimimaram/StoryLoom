@@ -81,7 +81,7 @@ Chapter updates require `expected_revision` and return HTTP 409 for stale writes
 - `GET /assets/{id}/download/` — authenticated download/inline stream.
 - `DELETE /assets/{id}/` — delete an asset if the account owns it or owns its book.
 
-Uploads are limited to 100 MB and a controlled extension allowlist. Assets are stored outside the public web root, use UUID-based storage names, and expose a SHA-256 checksum. Book collaborators can read attached assets; only owners/editors can upload and only the asset owner or book owner can delete. The local Compose stack persists uploads in a Docker volume.
+Uploads are limited to 100 MB and a controlled extension allowlist with file-signature checks. Assets are stored outside the public web root, use UUID-based storage names, expose a SHA-256 checksum, and support authenticated HTTP byte-range streaming for audio/video playback. Book collaborators can read attached assets; only owners/editors can upload and only the asset owner or book owner can delete. The local Compose stack persists uploads in a Docker volume.
 
 ## Planned contract areas
 
