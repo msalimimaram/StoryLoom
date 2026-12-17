@@ -6,13 +6,20 @@ from django.db.models import Q
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET
 from rest_framework import mixins, status, viewsets
-from rest_framework.exceptions import APIException, PermissionDenied
+from rest_framework.decorators import action
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .models import AuditEvent, Book, BookMembership, BookRevision, Chapter, Note, WorkflowStage
 from .permissions import BookAccessPermission, ChapterAccessPermission
-from .serializers import BookSerializer, ChapterSerializer, NoteSerializer, WorkflowStageSerializer
+from .serializers import (
+    BookRevisionSerializer,
+    BookSerializer,
+    ChapterSerializer,
+    NoteSerializer,
+    WorkflowStageSerializer,
+)
 
 
 DEFAULT_WORKFLOW = [
@@ -74,6 +81,36 @@ class BookViewSet(viewsets.ModelViewSet):
             metadata={"revision": updated.revision_number},
         )
 
+    @action(detail=True, methods=["get", "post"], url_path="revisions")
+    def revisions(self, request, pk=None):
+        book = self.get_object()
+        if request.method == "GET":
+            queryset = book.revisions.select_related("author").all()
+            return Response(BookRevisionSerializer(queryset, many=True).data)
+
+        expected = request.data.get("expected_revision")
+        revision_id = request.data.get("revision_id")
+        if expected is None or revision_id is None:
+            raise ValidationError({"detail": "revision_id and expected_revision are required."})
+        with transaction.atomic():
+            locked_book = Book.objects.select_for_update().get(pk=book.pk)
+            if int(expected) != locked_book.revision_number:
+                raise RevisionConflict()
+            source = BookRevision.objects.filter(book=locked_book, pk=revision_id).first()
+            if source is None:
+                raise ValidationError({"revision_id": "Revision does not belong to this book."})
+            locked_book.document = source.document
+            locked_book.revision_number += 1
+            locked_book.save(update_fields=["document", "revision_number", "updated_at"])
+            self._record_revision(locked_book)
+            AuditEvent.objects.create(
+                actor=request.user,
+                book=locked_book,
+                event_type="book.revision_restored",
+                metadata={"source_revision": source.number, "new_revision": locked_book.revision_number},
+            )
+        return Response(BookSerializer(locked_book).data, status=status.HTTP_200_OK)
+
     def _record_revision(self, book):
         previous = book.revisions.order_by("-number").first()
         previous_hash = previous.content_hash if previous else ""
@@ -115,14 +152,21 @@ class NoteViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         return Note.objects.filter(owner=self.request.user)
 
-    def perform_create(self, serializer):
-        book = serializer.validated_data.get("book")
+    def _ensure_book_access(self, serializer):
+        book = serializer.validated_data.get("book", getattr(serializer.instance, "book", None))
         if book and not Book.objects.filter(
             Q(owner=self.request.user) | Q(memberships__user=self.request.user),
             pk=book.pk,
         ).exists():
             raise PermissionDenied("You do not have access to this book.")
+
+    def perform_create(self, serializer):
+        self._ensure_book_access(serializer)
         serializer.save(owner=self.request.user)
+
+    def perform_update(self, serializer):
+        self._ensure_book_access(serializer)
+        serializer.save()
 
 
 class WorkflowStageViewSet(
