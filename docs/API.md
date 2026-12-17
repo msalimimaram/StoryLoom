@@ -51,7 +51,7 @@ Restore payload:
 }
 ```
 
-The previous revision is never overwritten. The new revision links to the prior hash, and an audit event records the restoration.
+The previous revision is never overwritten. The new revision links to the prior hash, and an audit event records the restoration. Revision history marks the initial document and subsequent content snapshots taken after five minutes of elapsed time; ordinary saves still produce immutable revisions.
 
 ## Chapters, notes, workflow, and collaboration
 
