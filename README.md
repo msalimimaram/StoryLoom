@@ -52,11 +52,13 @@ Implemented foundations:
 - Authenticated private media upload/download for images, audio, video, and documents, with size/type checks and SHA-256 checksums.
 - Optional self-hosted StoryLoom Intelligence service with per-book server-processing consent, structured suggestions, analysis reports, report comparison, and explicit proposal acceptance.
 - Initial bilingual web sign-in/library/workspace shell.
+- Public book discovery and reader pages, free-publication access, paid/subscription gating, and admin-managed entitlements.
+- Private, revision-manifested exports to Markdown, DOCX, PDF, and EPUB.
 
 See [API contracts](docs/API.md), [Product Requirements](docs/PRD.md), [Architecture](docs/ARCHITECTURE.md), and [Decision Log](docs/DECISIONS.md).
 
 ## Important limitations
 
-This is an actively developed foundation, not a production-ready publishing platform yet. Rich drawing tools and full rich-media layout controls, real-time concurrent editing, export rendering, AI report comparison UI, model/hardware tuning, real-time CRDT collaboration, payment checkout, refunds, creator payouts, email verification, password recovery, and production deployment hardening remain future implementation work. The development Docker configuration is not suitable for public production use as-is.
+This is an actively developed foundation, not a production-ready publishing platform yet. Advanced vector drawing and print-layout controls, real-time CRDT collaboration, on-device AI inference, model/hardware tuning, payment checkout, refunds, creator payouts, email verification, password recovery, and production deployment hardening remain future implementation work. The development Docker configuration is not suitable for public production use as-is.
 
 No license has been selected yet. Until a license is added, all rights remain with the copyright holder.
