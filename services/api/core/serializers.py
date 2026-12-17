@@ -53,6 +53,10 @@ class BookSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         if self.instance and "expected_revision" not in attrs:
             raise serializers.ValidationError({"expected_revision": "This field is required when updating a book."})
+        if self.instance and "ai_processing_policy" in attrs:
+            request = self.context.get("request")
+            if request and self.instance.owner_id != request.user.id:
+                raise serializers.ValidationError({"ai_processing_policy": "Only the book owner can authorize server-side AI processing."})
         return attrs
 
 
