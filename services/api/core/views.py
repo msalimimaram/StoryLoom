@@ -1,6 +1,7 @@
 import hashlib
 import json
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Q
 from django.http import JsonResponse
@@ -14,6 +15,7 @@ from rest_framework.response import Response
 from .models import AuditEvent, Book, BookMembership, BookRevision, Chapter, Note, WorkflowStage
 from .permissions import BookAccessPermission, ChapterAccessPermission
 from .serializers import (
+    BookMembershipSerializer,
     BookRevisionSerializer,
     BookSerializer,
     ChapterSerializer,
@@ -21,6 +23,7 @@ from .serializers import (
     WorkflowStageSerializer,
 )
 
+User = get_user_model()
 
 DEFAULT_WORKFLOW = [
     ("ideation", "Ideation"),
@@ -92,9 +95,13 @@ class BookViewSet(viewsets.ModelViewSet):
         revision_id = request.data.get("revision_id")
         if expected is None or revision_id is None:
             raise ValidationError({"detail": "revision_id and expected_revision are required."})
+        try:
+            expected = int(expected)
+        except (TypeError, ValueError):
+            raise ValidationError({"expected_revision": "Must be an integer."})
         with transaction.atomic():
             locked_book = Book.objects.select_for_update().get(pk=book.pk)
-            if int(expected) != locked_book.revision_number:
+            if expected != locked_book.revision_number:
                 raise RevisionConflict()
             source = BookRevision.objects.filter(book=locked_book, pk=revision_id).first()
             if source is None:
@@ -110,6 +117,61 @@ class BookViewSet(viewsets.ModelViewSet):
                 metadata={"source_revision": source.number, "new_revision": locked_book.revision_number},
             )
         return Response(BookSerializer(locked_book).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["get", "post"], url_path="members")
+    def members(self, request, pk=None):
+        book = self.get_object()
+        if request.method == "GET":
+            members = book.memberships.select_related("user").all()
+            return Response(BookMembershipSerializer(members, many=True).data)
+        if book.owner_id != request.user.id:
+            raise PermissionDenied("Only the book owner can manage collaborators.")
+        identity = request.data.get("username") or request.data.get("email")
+        role = request.data.get("role", BookMembership.Role.READER)
+        if not identity:
+            raise ValidationError({"username": "Provide the username or email of an existing account."})
+        if role not in BookMembership.Role.values:
+            raise ValidationError({"role": "Unsupported collaborator role."})
+        invited_user = User.objects.filter(
+            Q(username__iexact=identity) | Q(email__iexact=identity)
+        ).first()
+        if invited_user is None:
+            raise ValidationError({"username": "No existing StoryLoom account matches this identity."})
+        if invited_user.pk == book.owner_id:
+            raise ValidationError({"username": "The book owner already has full access."})
+        membership, created = BookMembership.objects.update_or_create(
+            book=book,
+            user=invited_user,
+            defaults={"role": role, "invited_by": request.user},
+        )
+        AuditEvent.objects.create(
+            actor=request.user,
+            book=book,
+            event_type="book.member_added" if created else "book.member_role_updated",
+            metadata={"member_id": invited_user.pk, "role": role},
+        )
+        return Response(
+            BookMembershipSerializer(membership).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+    @action(detail=True, methods=["delete"], url_path=r"members/(?P<membership_id>[^/.]+)")
+    def remove_member(self, request, pk=None, membership_id=None):
+        book = self.get_object()
+        if book.owner_id != request.user.id:
+            raise PermissionDenied("Only the book owner can remove collaborators.")
+        membership = BookMembership.objects.filter(book=book, pk=membership_id).first()
+        if membership is None:
+            raise ValidationError({"membership_id": "Collaborator was not found for this book."})
+        member_id = membership.user_id
+        membership.delete()
+        AuditEvent.objects.create(
+            actor=request.user,
+            book=book,
+            event_type="book.member_removed",
+            metadata={"member_id": member_id},
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     def _record_revision(self, book):
         previous = book.revisions.order_by("-number").first()
