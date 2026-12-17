@@ -1,7 +1,11 @@
+import hashlib
+import mimetypes
+from pathlib import Path
+
 from django.contrib.auth import get_user_model, password_validation
 from rest_framework import serializers
 
-from .models import Book, BookMembership, BookRevision, Chapter, ChapterRevision, Note, WorkflowStage
+from .models import Asset, Book, BookMembership, BookRevision, Chapter, ChapterRevision, Note, WorkflowStage
 
 User = get_user_model()
 
@@ -113,6 +117,51 @@ class NoteSerializer(serializers.ModelSerializer):
         if chapter and not book:
             attrs["book"] = chapter.book
         return attrs
+
+
+class AssetSerializer(serializers.ModelSerializer):
+    file = serializers.FileField(write_only=True)
+    file_name = serializers.CharField(source="original_filename", read_only=True)
+
+    class Meta:
+        model = Asset
+        fields = ["id", "book", "chapter", "kind", "file", "file_name", "content_type", "file_size", "checksum", "created_at"]
+        read_only_fields = ["id", "file_name", "content_type", "file_size", "checksum", "created_at"]
+
+    def validate_file(self, uploaded):
+        allowed_extensions = {
+            ".png", ".jpg", ".jpeg", ".webp", ".gif",
+            ".mp3", ".wav", ".ogg", ".m4a",
+            ".mp4", ".webm",
+            ".pdf", ".txt", ".md", ".csv",
+        }
+        extension = Path(uploaded.name).suffix.lower()
+        if extension not in allowed_extensions:
+            raise serializers.ValidationError("This file extension is not supported.")
+        if uploaded.size > 100 * 1024 * 1024:
+            raise serializers.ValidationError("Files must be 100 MB or smaller.")
+        return uploaded
+
+    def validate(self, attrs):
+        book = attrs.get("book")
+        chapter = attrs.get("chapter")
+        if chapter and book and chapter.book_id != book.id:
+            raise serializers.ValidationError({"chapter": "The selected chapter does not belong to this book."})
+        if chapter and not book:
+            attrs["book"] = chapter.book
+        return attrs
+
+    def create(self, validated_data):
+        uploaded = validated_data["file"]
+        digest = hashlib.sha256()
+        for chunk in uploaded.chunks():
+            digest.update(chunk)
+        uploaded.seek(0)
+        validated_data["original_filename"] = Path(uploaded.name).name[:255]
+        validated_data["content_type"] = uploaded.content_type or mimetypes.guess_type(uploaded.name)[0] or "application/octet-stream"
+        validated_data["file_size"] = uploaded.size
+        validated_data["checksum"] = digest.hexdigest()
+        return super().create(validated_data)
 
 
 class WorkflowStageSerializer(serializers.ModelSerializer):
