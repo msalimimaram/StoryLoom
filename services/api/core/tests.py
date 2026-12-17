@@ -2,7 +2,10 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+import io
+
 from django.core.files.uploadedfile import SimpleUploadedFile
+from PIL import Image
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -237,6 +240,9 @@ class AssetAccessTests(TestCase):
         self.collaborator = user_model.objects.create_user(username="asset-editor", email="asset-editor@example.test", password="test-password-123")
         self.outsider = user_model.objects.create_user(username="asset-outsider", email="asset-outsider@example.test", password="test-password-123")
         self.book = Book.objects.create(owner=self.owner, title="Media book")
+        image_buffer = io.BytesIO()
+        Image.new("RGB", (2, 2), color=(40, 90, 120)).save(image_buffer, format="PNG")
+        self.image_bytes = image_buffer.getvalue()
         BookMembership.objects.create(book=self.book, user=self.collaborator, role=BookMembership.Role.EDITOR)
         self.client = APIClient()
 
